@@ -1,13 +1,13 @@
 # 开发环境检查
 
-检查日期：2026-09-14。仅检查本机命令、常见安装位置和服务状态；未安装软件、修改配置、连接数据库或读取密码。
+首次检查：2026-09-14；最近更新：2026-09-16。除明确记录的 Node.js 安装外，未修改系统配置、连接数据库或读取密码。
 
 | 工具 | 已核实情况 | 对下一阶段的影响 |
 | --- | --- | --- |
 | Git | `git --version` 为 `2.49.0.windows.1`；仓库已在本工作区初始化 | 可记录真实开发历史；尚未连接远程仓库 |
-| JDK | 当前 PATH 的 `java` / `javac` 为 `24.0.2`；另有 `C:\Program Files\Java\jdk-17`，直接运行均为 `17.0.12` | 项目计划以 Java 17 为目标，构建时应明确选用 JDK 17 或固定 17 编译目标并验证 |
-| Maven | 当前 `mvn` 命令不可用；常见安装位置和已安装软件登记中未找到，工作区也无 Maven Wrapper | 建立后端骨架前需要可用 Maven 或经过验证的 Maven Wrapper |
-| Node.js / npm | `node` 为 `v24.19.0`，来源是 Codex 内置运行时；当前 `npm` 命令不可用，常见独立 Node.js 安装位置未找到 | 建立 Vue 前端前需要包含 npm 的完整 Node.js 工具链 |
+| JDK | 当前 PATH 的 `java` / `javac` 为 `24.0.2`；另有 `C:\Program Files\Java\jdk-17`，直接运行均为 `17.0.12` | 后端构建已临时指定 JDK 17，编译目标也固定为 Java 17；尚未改动全局 `JAVA_HOME` |
+| Maven | 全局 `mvn` 仍不可用；后端现已自带 Maven Wrapper，当前固定下载 Maven `3.9.16` | 已用 Wrapper 和 JDK 17 完成一次上下文测试，无需全局安装 Maven |
+| Node.js / npm | 已通过 Windows 包管理器安装官方 Node.js LTS：`C:\Program Files\nodejs\node.exe` 为 `v24.19.0`，`npm.cmd` 为 `11.17.0` | 新终端应能获得更新后的 PATH；当前 Codex 进程仍需直接使用该安装路径，不能误用内置 Node |
 | MySQL | `MySQL80` 服务为 `Running`；客户端位于 `C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe`，版本 `8.0.46`；`mysql` 不在 PATH | 已有数据库程序，但尚未验证登录权限、建库能力和连接配置 |
 
-“未找到”只表示当前命令与已检查的常见位置不可用，不证明电脑所有目录都没有便携版。下一阶段应先补齐 Maven 与 npm，再最小化验证前后端工具链；不要先宣称项目可运行。
+后端测试已通过，MySQL 登录与建库仍未验证。首次 Maven Central 下载速度异常慢，测试期间临时使用 HTTPS 公共镜像补齐相同坐标的依赖；该临时设置没有保留在仓库。项目仍以 Maven Wrapper 的默认官方仓库配置为准。
