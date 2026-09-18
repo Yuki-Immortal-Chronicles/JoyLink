@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS `user_address` (
   `district` VARCHAR(50) NOT NULL,
   `detail` VARCHAR(255) NOT NULL,
   `postal_code` VARCHAR(20) NULL,
-  `is_default` TINYINT(1) NOT NULL DEFAULT 0,
+  `is_default` BOOLEAN NOT NULL DEFAULT FALSE,
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
     ON UPDATE CURRENT_TIMESTAMP(3),
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS `category` (
   `name` VARCHAR(80) NOT NULL,
   `description` VARCHAR(255) NULL,
   `sort_order` INT UNSIGNED NOT NULL DEFAULT 0,
-  `is_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
     ON UPDATE CURRENT_TIMESTAMP(3),
@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS `supported_language` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `code` VARCHAR(20) NOT NULL,
   `name` VARCHAR(50) NOT NULL,
-  `is_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `is_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_supported_language_code` (`code`),
   UNIQUE KEY `uk_supported_language_name` (`name`),
