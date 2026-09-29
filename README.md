@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-需求基线已经确定，Spring Boot 后端最小骨架已通过上下文测试，Vue 前端最小骨架已通过生产构建；本机 MySQL 中的 `joylink` 数据库已经完成首次初始化并核验为 16 张空表。后端尚未连接数据库，业务功能也尚未开始。已对齐的功能范围、业务规则、验收方式和待确认问题见 [需求文档](docs/requirements.md)。
+需求基线已经确定，Vue 前端最小骨架已通过生产构建；本机 MySQL 中的 `joylink` 数据库已经初始化为 16 张空表，并创建了仅有 CRUD 权限的 `joylink_app@localhost`。Spring Boot 已加入 MyBatis 与 MySQL 驱动，并使用该账户通过真实连接测试；Mapper、业务服务和接口尚未开始。已对齐的功能范围、业务规则、验收方式和待确认问题见 [需求文档](docs/requirements.md)。
 
 ## 目标流程
 

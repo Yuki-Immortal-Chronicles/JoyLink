@@ -1,5 +1,5 @@
 <template>
-  <!-- AI 辅助：Codex 生成本阶段占位页；后续将由真实业务页面替换。 -->
+  <!-- AI 辅助：本阶段占位页经 Codex 协助整理；后续将由真实业务页面替换。 -->
   <main class="launch-screen">
     <section class="launch-card" aria-labelledby="page-title">
       <p class="brand">JoyLink</p>
