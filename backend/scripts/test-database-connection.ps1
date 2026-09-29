@@ -25,7 +25,10 @@ function Test-Jdk17 {
     if (-not (Test-Path -LiteralPath $java)) {
         return $false
     }
-    $versionOutput = (& $java -version 2>&1 | Out-String)
+    # Java deliberately writes -version to stderr. Invoke it through cmd so
+    # PowerShell's Stop error policy does not treat the normal version output
+    # as a failed JDK check.
+    $versionOutput = (& cmd.exe /c "`"$java`" -version 2>&1" | Out-String)
     return $LASTEXITCODE -eq 0 -and $versionOutput -match 'version "17\.'
 }
 
