@@ -11,6 +11,14 @@ import {
   removeCartItem,
   updateCart,
 } from './api/cart'
+import {
+  AddressApiError,
+  createAddress,
+  deleteAddress,
+  fetchAddresses,
+  setDefaultAddress,
+  updateAddress,
+} from './api/address'
 
 const DEFAULT_PAGE_SIZE = 12
 
@@ -50,11 +58,20 @@ const cartLoading = ref(false)
 const cartError = ref('')
 const cartNotice = ref('')
 const cartAction = ref('')
+const addresses = ref([])
+const addressLoading = ref(false)
+const addressError = ref('')
+const addressNotice = ref('')
+const addressAction = ref('')
+const addressFormOpen = ref(false)
+const addressEditingId = ref(null)
+const addressForm = reactive(createEmptyAddressForm())
 
 let listController
 let detailController
 let authController
 let cartController
+let addressController
 let latestListRequest = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
@@ -81,6 +98,8 @@ const emptyDescription = computed(() =>
 const cartItems = computed(() => (Array.isArray(cart.value?.items) ? cart.value.items : []))
 const cartGameIds = computed(() => new Set(cartItems.value.map((item) => Number(item.gameId))))
 const cartItemCount = computed(() => cartItems.value.length)
+const addressList = computed(() => (Array.isArray(addresses.value) ? addresses.value : []))
+const addressFormTitle = computed(() => (addressEditingId.value ? '编辑收货地址' : '新增收货地址'))
 
 function currentParams() {
   return {
@@ -312,6 +331,219 @@ function cartButtonLabel(game) {
   return cartAction.value === `add:${game.id}` ? '加入中…' : '加入租赁车'
 }
 
+function createEmptyAddressForm() {
+  return {
+    receiverName: '',
+    phone: '',
+    province: '',
+    city: '',
+    district: '',
+    detail: '',
+    postalCode: '',
+    isDefault: false,
+  }
+}
+
+function addressErrorMessage(error) {
+  if (error instanceof AddressApiError) {
+    if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      return '请先登录后管理收货地址。'
+    }
+    if (error.code === 'INVALID_ADDRESS_REQUEST' || error.status === 400) {
+      return '地址信息不符合要求，请检查后重试。'
+    }
+    if (error.code === 'ADDRESS_NOT_FOUND' || error.status === 404) {
+      return '该收货地址不存在，可能已被删除。'
+    }
+    return error.message
+  }
+  return error?.message || '收货地址暂时无法使用，请稍后重试。'
+}
+
+async function loadAddresses({ silent = false } = {}) {
+  if (!currentUser.value) {
+    addresses.value = []
+    addressError.value = ''
+    if (!silent) {
+      addressNotice.value = '请先登录后管理收货地址。'
+    }
+    return
+  }
+
+  addressController?.abort()
+  addressController = new AbortController()
+  addressLoading.value = true
+  if (!silent) {
+    addressError.value = ''
+  }
+
+  try {
+    const result = await fetchAddresses(addressController.signal)
+    addresses.value = Array.isArray(result) ? result : []
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      addresses.value = []
+      addressError.value = addressErrorMessage(error)
+    }
+  } finally {
+    addressLoading.value = false
+  }
+}
+
+function clearAddressMessages() {
+  addressError.value = ''
+  addressNotice.value = ''
+}
+
+function resetAddressForm() {
+  Object.assign(addressForm, createEmptyAddressForm())
+  addressEditingId.value = null
+}
+
+function closeAddressForm() {
+  addressFormOpen.value = false
+  resetAddressForm()
+}
+
+function openNewAddressForm() {
+  clearAddressMessages()
+  resetAddressForm()
+  addressFormOpen.value = true
+}
+
+function openEditAddressForm(address) {
+  clearAddressMessages()
+  Object.assign(addressForm, {
+    receiverName: address.receiverName || '',
+    phone: address.phone || '',
+    province: address.province || '',
+    city: address.city || '',
+    district: address.district || '',
+    detail: address.detail || '',
+    postalCode: address.postalCode || '',
+    isDefault: Boolean(address.isDefault),
+  })
+  addressEditingId.value = address.id
+  addressFormOpen.value = true
+}
+
+function validateAddressForm() {
+  const fields = [
+    ['receiverName', '收件人', 50],
+    ['phone', '联系电话', 30],
+    ['province', '省份', 50],
+    ['city', '城市', 50],
+    ['district', '区/县', 50],
+    ['detail', '详细地址', 255],
+  ]
+  for (const [key, label, maxLength] of fields) {
+    const value = String(addressForm[key] || '').trim()
+    if (!value) {
+      return `请输入${label}。`
+    }
+    if (value.length > maxLength) {
+      return `${label}不能超过 ${maxLength} 个字符。`
+    }
+  }
+  if (String(addressForm.postalCode || '').trim().length > 20) {
+    return '邮政编码不能超过 20 个字符。'
+  }
+  return ''
+}
+
+function addressPayload() {
+  return {
+    receiverName: addressForm.receiverName.trim(),
+    phone: addressForm.phone.trim(),
+    province: addressForm.province.trim(),
+    city: addressForm.city.trim(),
+    district: addressForm.district.trim(),
+    detail: addressForm.detail.trim(),
+    postalCode: addressForm.postalCode.trim() || null,
+    isDefault: Boolean(addressForm.isDefault),
+  }
+}
+
+async function submitAddress() {
+  clearAddressMessages()
+  const validationError = validateAddressForm()
+  if (validationError) {
+    addressError.value = validationError
+    return
+  }
+  if (!currentUser.value) {
+    addressNotice.value = '请先登录后管理收货地址。'
+    return
+  }
+
+  const editingId = addressEditingId.value
+  addressAction.value = editingId ? `save:${editingId}` : 'save:new'
+  try {
+    const payload = addressPayload()
+    if (editingId) {
+      await updateAddress(editingId, payload)
+      addressNotice.value = '收货地址已更新。'
+    } else {
+      await createAddress(payload)
+      addressNotice.value = '收货地址已添加。'
+    }
+    closeAddressForm()
+    await loadAddresses({ silent: true })
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      addressError.value = addressErrorMessage(error)
+    }
+  } finally {
+    addressAction.value = ''
+  }
+}
+
+async function makeAddressDefault(address) {
+  if (!currentUser.value || !address?.id || address.isDefault) {
+    return
+  }
+
+  clearAddressMessages()
+  addressAction.value = `default:${address.id}`
+  try {
+    await setDefaultAddress(address.id)
+    addressNotice.value = '默认收货地址已更新。'
+    await loadAddresses({ silent: true })
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      addressError.value = addressErrorMessage(error)
+    }
+  } finally {
+    addressAction.value = ''
+  }
+}
+
+async function removeAddress(address) {
+  if (!currentUser.value || !address?.id) {
+    return
+  }
+
+  clearAddressMessages()
+  addressAction.value = `delete:${address.id}`
+  try {
+    await deleteAddress(address.id)
+    if (addressEditingId.value === address.id) {
+      closeAddressForm()
+    }
+    addressNotice.value = '收货地址已删除。'
+    await loadAddresses({ silent: true })
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      addressError.value = addressErrorMessage(error)
+      if (error.code === 'ADDRESS_NOT_FOUND') {
+        await loadAddresses({ silent: true })
+      }
+    }
+  } finally {
+    addressAction.value = ''
+  }
+}
+
 async function openDetail(game) {
   detailController?.abort()
   detailController = new AbortController()
@@ -413,11 +645,13 @@ async function refreshCurrentUser() {
     }
     currentUser.value = null
     cart.value = null
+    addresses.value = []
   } finally {
     authChecking.value = false
   }
   if (currentUser.value) {
     await loadCart({ silent: true })
+    await loadAddresses({ silent: true })
   }
 }
 
@@ -449,6 +683,7 @@ async function submitAuth() {
         password: authForm.password,
       })
       await loadCart({ silent: true })
+      await loadAddresses({ silent: true })
       authForm.password = ''
       authForm.confirmPassword = ''
       authSuccess.value = `登录成功，欢迎回来，${currentUser.value.nickname}。`
@@ -470,9 +705,14 @@ async function logoutCurrentUser() {
     await logout()
     cartController?.abort()
     cartController = undefined
+    addressController?.abort()
+    addressController = undefined
     currentUser.value = null
     cart.value = null
+    addresses.value = []
     clearCartMessages()
+    clearAddressMessages()
+    closeAddressForm()
     authMode.value = 'login'
     authForm.password = ''
     authForm.confirmPassword = ''
@@ -686,6 +926,144 @@ onMounted(() => {
 
       <p v-if="cartError && cart" class="cart-message cart-error" role="alert">{{ cartError }}</p>
       <p v-if="cartNotice" class="cart-message cart-success" role="status">{{ cartNotice }}</p>
+    </section>
+
+    <section class="address-panel" aria-labelledby="address-title">
+      <div class="section-heading address-heading">
+        <div>
+          <p class="eyebrow">SHIPPING ADDRESS</p>
+          <h2 id="address-title">收货地址</h2>
+        </div>
+        <button
+          v-if="currentUser && !addressFormOpen"
+          class="primary-button address-add-button"
+          type="button"
+          :disabled="Boolean(addressAction)"
+          @click="openNewAddressForm"
+        >
+          新增地址
+        </button>
+        <p v-else-if="!currentUser" class="section-hint">登录后管理收货信息</p>
+      </div>
+
+      <div v-if="!currentUser" class="address-guest">
+        <p class="state-title">登录后保存收货地址</p>
+        <p>下单时可以从已保存的地址中选择寄送位置。</p>
+      </div>
+
+      <div v-else-if="addressLoading && !addressList.length" class="address-state" role="status">
+        正在读取收货地址…
+      </div>
+
+      <div v-else-if="addressError && !addressList.length && !addressFormOpen" class="address-state address-error" role="alert">
+        <p>{{ addressError }}</p>
+        <button class="secondary-button" type="button" @click="loadAddresses()">再试一次</button>
+      </div>
+
+      <template v-else>
+        <form v-if="addressFormOpen" class="address-form" novalidate @submit.prevent="submitAddress">
+          <div class="address-form-heading">
+            <h3>{{ addressFormTitle }}</h3>
+            <button class="text-button" type="button" :disabled="Boolean(addressAction)" @click="closeAddressForm">
+              取消
+            </button>
+          </div>
+
+          <label>
+            <span>收件人</span>
+            <input v-model="addressForm.receiverName" type="text" maxlength="50" autocomplete="name" required />
+          </label>
+          <label>
+            <span>联系电话</span>
+            <input v-model="addressForm.phone" type="tel" maxlength="30" autocomplete="tel" required />
+          </label>
+          <label>
+            <span>省份</span>
+            <input v-model="addressForm.province" type="text" maxlength="50" autocomplete="address-level1" required />
+          </label>
+          <label>
+            <span>城市</span>
+            <input v-model="addressForm.city" type="text" maxlength="50" autocomplete="address-level2" required />
+          </label>
+          <label>
+            <span>区/县</span>
+            <input v-model="addressForm.district" type="text" maxlength="50" autocomplete="address-level3" required />
+          </label>
+          <label>
+            <span>邮政编码（可选）</span>
+            <input v-model="addressForm.postalCode" type="text" maxlength="20" autocomplete="postal-code" />
+          </label>
+          <label class="address-detail-field">
+            <span>详细地址</span>
+            <input v-model="addressForm.detail" type="text" maxlength="255" autocomplete="street-address" required />
+          </label>
+          <label class="address-default-field">
+            <input v-model="addressForm.isDefault" type="checkbox" />
+            <span>设为默认地址</span>
+          </label>
+          <div class="address-form-actions">
+            <button class="primary-button" type="submit" :disabled="Boolean(addressAction)">
+              {{ addressAction.startsWith('save:') ? '保存中…' : '保存地址' }}
+            </button>
+          </div>
+        </form>
+
+        <div v-if="addressList.length" class="address-list">
+          <article v-for="address in addressList" :key="address.id" class="address-card">
+            <div class="address-card-main">
+              <div class="address-card-heading">
+                <div>
+                  <strong>{{ address.receiverName }}</strong>
+                  <span>{{ address.phone }}</span>
+                </div>
+                <span v-if="address.isDefault" class="address-default-badge">默认</span>
+              </div>
+              <p class="address-line">
+                {{ address.province }} {{ address.city }} {{ address.district }} {{ address.detail }}
+                <span v-if="address.postalCode">（{{ address.postalCode }}）</span>
+              </p>
+            </div>
+            <div class="address-actions">
+              <button
+                class="text-button"
+                type="button"
+                :disabled="Boolean(addressAction)"
+                @click="openEditAddressForm(address)"
+              >
+                编辑
+              </button>
+              <button
+                v-if="!address.isDefault"
+                class="text-button"
+                type="button"
+                :disabled="Boolean(addressAction)"
+                @click="makeAddressDefault(address)"
+              >
+                {{ addressAction === `default:${address.id}` ? '设置中…' : '设为默认' }}
+              </button>
+              <button
+                class="address-delete-button"
+                type="button"
+                :disabled="Boolean(addressAction)"
+                @click="removeAddress(address)"
+              >
+                {{ addressAction === `delete:${address.id}` ? '删除中…' : '删除' }}
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <div v-else-if="!addressFormOpen" class="address-empty">
+          <p class="state-title">还没有收货地址</p>
+          <p>新增一个地址，结算时就能快速选择。</p>
+          <button class="secondary-button" type="button" @click="openNewAddressForm">新增地址</button>
+        </div>
+      </template>
+
+      <p v-if="addressError && (addressList.length || addressFormOpen)" class="address-message address-error" role="alert">
+        {{ addressError }}
+      </p>
+      <p v-if="addressNotice" class="address-message address-success" role="status">{{ addressNotice }}</p>
     </section>
 
     <section class="filter-panel" aria-labelledby="filter-title">
