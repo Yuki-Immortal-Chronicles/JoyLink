@@ -21,6 +21,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import com.joylink.auth.dto.LoginRequest;
 import com.joylink.auth.dto.RegisterRequest;
 import com.joylink.auth.exception.EmailAlreadyRegisteredException;
+import com.joylink.auth.exception.InvalidAuthInputException;
 import com.joylink.auth.mapper.UserAccountMapper;
 import com.joylink.auth.model.UserAccount;
 
@@ -59,6 +60,41 @@ class AuthServiceTest {
         assertThat(account.getPasswordHash()).doesNotContain("Secret!123");
         assertThat(result.id()).isEqualTo(17L);
         assertThat(result.role()).isEqualTo("CUSTOMER");
+    }
+
+    @Test
+    void registerUsesUtf8ByteLengthForMultibytePassword() {
+        when(mapper.findByEmail("multi@example.com")).thenReturn(null);
+        when(passwordEncoder.encode("密码啊")).thenReturn("$2a$10$hashed-value");
+        when(mapper.insert(any(UserAccount.class))).thenAnswer(invocation -> {
+            UserAccount account = invocation.getArgument(0);
+            account.setId(18L);
+            return 1;
+        });
+
+        var result = new AuthService(mapper, passwordEncoder)
+                .register(new RegisterRequest("multi@example.com", "多字节", "密码啊"));
+
+        assertThat(result.id()).isEqualTo(18L);
+        verify(passwordEncoder).encode("密码啊");
+    }
+
+    @Test
+    void registerRejectsPasswordBelowUtf8ByteBoundary() {
+        assertThatThrownBy(() -> new AuthService(mapper, passwordEncoder)
+                .register(new RegisterRequest("short@example.com", "Alice", "short")))
+                .isInstanceOf(InvalidAuthInputException.class);
+        verify(mapper, never()).findByEmail(any());
+    }
+
+    @Test
+    void registerRejectsPasswordAboveUtf8ByteBoundary() {
+        String tooLong = "a".repeat(73);
+
+        assertThatThrownBy(() -> new AuthService(mapper, passwordEncoder)
+                .register(new RegisterRequest("long@example.com", "Alice", tooLong)))
+                .isInstanceOf(InvalidAuthInputException.class);
+        verify(mapper, never()).findByEmail(any());
     }
 
     @Test

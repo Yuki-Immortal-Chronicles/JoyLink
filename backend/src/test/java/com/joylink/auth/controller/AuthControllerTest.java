@@ -142,6 +142,32 @@ class AuthControllerTest {
     }
 
     @Test
+    void registrationAllowsMultibytePasswordWithinUtf8ByteBoundary() throws Exception {
+        when(service.register(any(RegisterRequest.class)))
+                .thenReturn(new AuthUserResponse(8L, "multi@example.com", "多字节", "CUSTOMER"));
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType("application/json")
+                        .content("{\"email\":\"multi@example.com\",\"nickname\":\"多字节\",\"password\":\"密码啊\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(8));
+    }
+
+    @Test
+    void loginAllowsMultibytePasswordWithinUtf8ByteBoundary() throws Exception {
+        UserAccount account = account(8L, "multi@example.com", "多字节");
+        when(service.authenticate(any(LoginRequest.class))).thenReturn(Optional.of(account));
+        when(service.toResponse(account))
+                .thenReturn(new AuthUserResponse(8L, "multi@example.com", "多字节", "CUSTOMER"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType("application/json")
+                        .content("{\"email\":\"multi@example.com\",\"password\":\"密码啊\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value("多字节"));
+    }
+
+    @Test
     void malformedJsonReturnsStableBadRequestError() throws Exception {
         mockMvc.perform(post("/api/auth/login")
                         .contentType("application/json")

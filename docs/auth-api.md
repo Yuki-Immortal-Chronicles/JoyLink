@@ -58,6 +58,7 @@
 - 登录成功前调用 `changeSessionId()`，防止 Session fixation；Session 只保存用户 ID，角色每次从数据库读取；
 - Cookie 默认 `HttpOnly`、`SameSite=Lax`，本地开发不强制 `Secure`；部署 HTTPS 时设置 `JOYLINK_SESSION_COOKIE_SECURE=true`；Session 超时为 30 分钟；
 - 密码使用 BCrypt 哈希，`password_hash` 不进入响应、日志或 Session；未知邮箱也执行固定 dummy hash 比较；
+- 请求 DTO 只做密码非空校验，密码的 8–72 个 UTF-8 字节边界由服务层统一执行，避免把 Java 字符数误当作字节数；
 - 前后端分离页面发送认证请求时需要携带 Cookie（`credentials: 'include'`），生产环境应配置明确的同源或 CORS 策略。
 
 当前切片尚未加入 CSRF Token/Origin 校验、登录限流或多实例 Session 存储；这些属于上线和后续写操作（租赁车、订单）前必须补齐的安全边界。当前没有用真实数据库写入测试账户，也没有把空库连接测试表述成注册业务测试。

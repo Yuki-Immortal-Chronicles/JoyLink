@@ -12,5 +12,6 @@ import jakarta.validation.constraints.Size;
 public record RegisterRequest(
         @NotBlank @Email @Size(max = 254) String email,
         @NotBlank @Size(max = 50) String nickname,
-        @NotBlank @Size(min = 8, max = 72) String password) {
+        // 密码的 8–72 边界按 UTF-8 字节计算，由 AuthService 统一校验。
+        @NotBlank String password) {
 }
