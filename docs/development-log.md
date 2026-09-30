@@ -103,4 +103,5 @@
 - 现象：在项目中文路径下执行 `spring-boot:run` 时，Maven 派生进程把 classpath 中的目录显示为问号，随后报 `ClassNotFoundException: com.joylink.JoyLinkBackendApplication`；这不是源码缺失，也不是数据库密码校验失败。
 - 核验：使用 JDK 17 执行 `mvnw.cmd -DskipTests package` 成功生成可执行 JAR；用诊断密码启动 JAR 已打印 `Started JoyLinkBackendApplication`，证明打包产物能够加载主类。该诊断进程未进行业务写入。
 - 修正：增加 `backend/scripts/start-backend.ps1`，复用安全的交互式密码输入和环境变量清理流程，改用 `java -jar` 启动；README 已把它列为中文路径下的推荐本地启动方式。
+- 迭代修正：首次脚本把带中文目录的绝对 JAR 路径传给 Java，仍被转换为问号；改为进入 `backend` 后传递相对 JAR 路径，避免再次经过该编码边界。
 - 限制：真实应用账户密码尚未通过新脚本启动后进行浏览器接口联调；下一步需由项目使用者在本地输入密码，确认空目录接口返回和认证流程，再单独记录结果。

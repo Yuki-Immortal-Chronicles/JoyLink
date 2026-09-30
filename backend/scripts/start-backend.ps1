@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 
 $backendDirectory = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$jarRelativePath = '.\target\joylink-backend-0.0.1-SNAPSHOT.jar'
 $jar = Join-Path $backendDirectory 'target\joylink-backend-0.0.1-SNAPSHOT.jar'
 $previousJavaHome = $env:JAVA_HOME
 $previousPath = $env:Path
@@ -13,6 +14,7 @@ $hadDatabaseUsername = Test-Path Env:\JOYLINK_DB_USERNAME
 $previousDatabaseUsername = $env:JOYLINK_DB_USERNAME
 $passwordPointer = [IntPtr]::Zero
 $plainPassword = $null
+$javaExitCode = 0
 
 function Test-Jdk17 {
     param([string]$Candidate)
@@ -57,7 +59,11 @@ try {
     Push-Location $backendDirectory
     try {
         Write-Host 'Starting JoyLink backend from the executable JAR. Press Ctrl+C to stop it.'
-        & (Join-Path $jdk17 'bin\java.exe') '-jar' $jar
+        # Keep the JAR argument relative. Java on this Windows setup can
+        # garble the Chinese absolute project path when it crosses a process
+        # boundary, while the relative path works from the current directory.
+        & (Join-Path $jdk17 'bin\java.exe') '-jar' $jarRelativePath
+        $javaExitCode = $LASTEXITCODE
     }
     finally {
         Pop-Location
@@ -94,4 +100,8 @@ finally {
     }
     $env:Path = $previousPath
     $previousDatabasePassword = $null
+}
+
+if ($javaExitCode -ne 0) {
+    throw "Backend process exited with code $javaExitCode."
 }
