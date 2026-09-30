@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Map;
 
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.session.Configuration;
@@ -31,5 +32,9 @@ class GameCatalogMapperXmlTest {
                 .isTrue();
         assertThat(configuration.hasStatement("com.joylink.catalog.mapper.GameCatalogMapper.findGameById"))
                 .isTrue();
+
+        assertThat(configuration.getMappedStatement("com.joylink.catalog.mapper.GameCatalogMapper.findGameById")
+                .getBoundSql(Map.of("id", 1L)).getSql())
+                .contains("g.id = ?");
     }
 }

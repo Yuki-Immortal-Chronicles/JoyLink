@@ -6,10 +6,14 @@
 
     <!-- AI 辅助：动态查询初稿经 Codex 协助整理；筛选条件由项目使用者按 schema.sql 复核。 -->
 
-    <sql id="catalogWhere">
+    <sql id="catalogVisibility">
         g.shelf_status = 'ON_SHELF'
         AND g.deleted_at IS NULL
         AND c.is_enabled = TRUE
+    </sql>
+
+    <sql id="catalogWhere">
+        <include refid="catalogVisibility" />
         <if test="keyword != null and keyword != ''">
             AND g.name LIKE CONCAT('%', #{keyword}, '%')
         </if>
@@ -93,7 +97,7 @@
         INNER JOIN category c ON c.id = g.category_id
         LEFT JOIN game_inventory gi ON gi.game_id = g.id
         WHERE
-            <include refid="catalogWhere" />
+            <include refid="catalogVisibility" />
             AND g.id = #{id}
     </select>
 
