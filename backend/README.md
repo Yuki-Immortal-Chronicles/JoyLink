@@ -39,6 +39,8 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
 目录查询和认证接口契约分别见 `docs/catalog-api.md`、`docs/auth-api.md`。MyBatis XML 位于 `src/main/resources/mapper/`，后续新增查询应继续使用参数绑定，不把用户输入拼接进 SQL。认证使用服务端内存 Session；密码不写入日志或响应。
 
+目录联调数据位于 `database/fixtures/catalog-demo.sql`，不会随应用启动自动执行。需要验证筛选和详情时，在 `backend` 目录运行 `.\scripts\load-catalog-fixture.ps1`；脚本只加载固定的本地演示数据，不重置已有 fixture 库存。
+
 启动开发服务器前，不要把密码写进 `application.properties`、脚本或 Git。推荐使用下面的本地启动脚本：它会在当前进程中提示输入 `joylink_app` 密码，启动已打包的 JAR，并在进程结束后恢复环境变量：
 
 ```powershell
