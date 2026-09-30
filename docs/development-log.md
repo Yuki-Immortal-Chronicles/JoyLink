@@ -97,3 +97,10 @@
 - 边界：页面只在内存中保存当前用户的公开字段，不使用 `localStorage` 保存密码或会话标识；没有生成测试账户，也没有填充目录演示数据。
 - 校验：前端生产构建 `npm run build` 成功，Vite 转换 13 个模块；普通受限环境先因 Windows `spawn EPERM` 失败，在受控权限下重跑成功。代码静态检查 `git diff --check` 通过。
 - 联调边界：本次没有执行真实注册、登录或注销操作，避免向当前空数据库写入账户；因此本条证明前端能够完成构建和接口适配，不宣称浏览器端认证联调已经完成。
+
+## 2026-09-30：Windows 中文路径启动兼容性修正
+
+- 现象：在项目中文路径下执行 `spring-boot:run` 时，Maven 派生进程把 classpath 中的目录显示为问号，随后报 `ClassNotFoundException: com.joylink.JoyLinkBackendApplication`；这不是源码缺失，也不是数据库密码校验失败。
+- 核验：使用 JDK 17 执行 `mvnw.cmd -DskipTests package` 成功生成可执行 JAR；用诊断密码启动 JAR 已打印 `Started JoyLinkBackendApplication`，证明打包产物能够加载主类。该诊断进程未进行业务写入。
+- 修正：增加 `backend/scripts/start-backend.ps1`，复用安全的交互式密码输入和环境变量清理流程，改用 `java -jar` 启动；README 已把它列为中文路径下的推荐本地启动方式。
+- 限制：真实应用账户密码尚未通过新脚本启动后进行浏览器接口联调；下一步需由项目使用者在本地输入密码，确认空目录接口返回和认证流程，再单独记录结果。

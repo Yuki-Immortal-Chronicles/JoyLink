@@ -39,10 +39,18 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
 目录查询和认证接口契约分别见 `docs/catalog-api.md`、`docs/auth-api.md`。MyBatis XML 位于 `src/main/resources/mapper/`，后续新增查询应继续使用参数绑定，不把用户输入拼接进 SQL。认证使用服务端内存 Session；密码不写入日志或响应。
 
-启动开发服务器前，需要在当前终端临时设置 `JOYLINK_DB_PASSWORD`；不要把密码写进 `application.properties`、脚本或 Git：
+启动开发服务器前，不要把密码写进 `application.properties`、脚本或 Git。推荐使用下面的本地启动脚本：它会在当前进程中提示输入 `joylink_app` 密码，启动已打包的 JAR，并在进程结束后恢复环境变量：
 
 ```powershell
-.\mvnw.cmd spring-boot:run
+.\scripts\start-backend.ps1
 ```
+
+如果提示找不到 JAR，先在 `backend` 目录执行一次打包：
+
+```powershell
+.\mvnw.cmd -DskipTests package
+```
+
+在 Windows 中文项目路径下，`spring-boot:run` 的派生进程有时会把 classpath 中的中文目录转换成问号，进而报 `ClassNotFoundException`。使用可执行 JAR 可以绕过这个路径兼容性问题；这不是数据库密码错误。
 
 默认端口为 `8080`。如需覆盖地址或用户名，可分别设置 `JOYLINK_DB_URL`、`JOYLINK_DB_USERNAME`；生产环境可将 `JOYLINK_SESSION_COOKIE_SECURE` 设为 `true`。当前尚未实现健康检查、租赁车、订单、邮件和管理员 API；这些将在后续独立提交中实现。
