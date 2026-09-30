@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-需求基线已经确定，Vue 前端最小骨架已通过生产构建；本机 MySQL 中的 `joylink` 数据库已经初始化为 16 张空表，并创建了仅有 CRUD 权限的 `joylink_app@localhost`。Spring Boot 已加入 MyBatis、MySQL 驱动和 BCrypt 加密，并使用该账户通过真实连接测试；后端已完成游戏目录查询和顾客账户认证两个渐进切片，前端目录页已接入。已对齐的功能范围、业务规则、验收方式和待确认问题见 [需求文档](docs/requirements.md)。
+需求基线已经确定，Vue 前端已通过目录与认证页面的生产构建；本机 MySQL 中的 `joylink` 数据库已经初始化为 16 张空表，并创建了仅有 CRUD 权限的 `joylink_app@localhost`。Spring Boot 已加入 MyBatis、MySQL 驱动和 BCrypt 加密，并使用该账户通过真实连接测试；后端已完成游戏目录查询和顾客账户认证两个渐进切片，前端已接入目录查询及最小认证入口。已对齐的功能范围、业务规则、验收方式和待确认问题见 [需求文档](docs/requirements.md)。
 
 ## 目标流程
 

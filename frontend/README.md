@@ -1,6 +1,6 @@
 # JoyLink 前端
 
-JoyLink｜Switch 卡带租赁平台的 Vue 3 前端项目。当前包含一个只读游戏目录切片：页面通过 `GET /api/catalog/games` 查询公开目录，可按名称和基础条件筛选，并提供分页与详情入口；不写入数据库，也不填充演示数据。
+JoyLink｜Switch 卡带租赁平台的 Vue 3 前端项目。当前包含一个只读游戏目录切片和最小顾客认证切片：页面通过 `GET /api/catalog/games` 查询公开目录，并通过 `/api/auth/register`、`/api/auth/login`、`/api/auth/me`、`/api/auth/logout` 管理顾客会话；不写入假账户，也不填充演示数据。
 
 ## 本地运行
 
@@ -29,3 +29,10 @@ npm run build
 - Vite
 
 当前只使用浏览器原生 `fetch`，暂不引入 Vue Router、Element Plus 或 Axios。
+
+## 当前认证约定
+
+- 注册和登录表单只提交用户实际输入；注册成功后不自动登录，页面会切换到登录状态。
+- 认证请求位于 `src/api/auth.js`，统一使用 `credentials: 'include'`，让浏览器携带服务端的 HttpOnly `JSESSIONID` Cookie。
+- 页面只在内存中保存当前用户公开字段（id、email、nickname、role），不把密码或会话标识写入 `localStorage`。
+- 表单在提交前检查邮箱、昵称、密码长度和两次密码一致性；服务端错误码仍以 [认证接口约定](../docs/auth-api.md) 为准。

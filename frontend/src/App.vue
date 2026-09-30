@@ -1,8 +1,9 @@
-<!-- AI 辅助：本页交互骨架经 Codex 协助整理，目录契约和业务范围由项目使用者确认。 -->
+<!-- AI 辅助：本页交互骨架经 Codex 协助整理，目录与认证契约和业务范围由项目使用者确认。 -->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 
 import { fetchGameById, fetchGames } from './api/catalog'
+import { AuthApiError, fetchCurrentUser, login, logout, register } from './api/auth'
 
 const DEFAULT_PAGE_SIZE = 12
 
@@ -25,8 +26,22 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const selectedGame = ref(null)
 
+const authMode = ref('login')
+const authForm = reactive({
+  email: '',
+  nickname: '',
+  password: '',
+  confirmPassword: '',
+})
+const currentUser = ref(null)
+const authChecking = ref(true)
+const authLoading = ref(false)
+const authError = ref('')
+const authSuccess = ref('')
+
 let listController
 let detailController
+let authController
 let latestListRequest = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
@@ -167,7 +182,146 @@ function closeDetail() {
   detailController = undefined
 }
 
-onMounted(() => loadGames())
+function utf8ByteLength(value) {
+  return new TextEncoder().encode(value).length
+}
+
+function validateAuthForm() {
+  const email = authForm.email.trim()
+  if (!email) {
+    return '请输入邮箱。'
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return '请输入有效的邮箱地址。'
+  }
+
+  if (authMode.value === 'register') {
+    if (!authForm.nickname.trim()) {
+      return '请输入昵称。'
+    }
+    if (authForm.nickname.trim().length > 50) {
+      return '昵称不能超过 50 个字符。'
+    }
+  }
+
+  if (!authForm.password) {
+    return '请输入密码。'
+  }
+  const passwordBytes = utf8ByteLength(authForm.password)
+  if (passwordBytes < 8 || passwordBytes > 72) {
+    return '密码需要为 8–72 个 UTF-8 字节。'
+  }
+  if (authMode.value === 'register' && authForm.password !== authForm.confirmPassword) {
+    return '两次输入的密码不一致。'
+  }
+  return ''
+}
+
+function switchAuthMode(mode) {
+  authMode.value = mode
+  authError.value = ''
+  authSuccess.value = ''
+  authForm.password = ''
+  authForm.confirmPassword = ''
+  if (mode === 'login') {
+    authForm.nickname = ''
+  }
+}
+
+function authErrorMessage(error) {
+  if (error instanceof AuthApiError) {
+    if (error.code === 'EMAIL_ALREADY_REGISTERED') {
+      return '该邮箱已注册，可以直接登录。'
+    }
+    if (error.code === 'INVALID_CREDENTIALS' || error.status === 401) {
+      return '邮箱或密码错误。'
+    }
+    if (error.code === 'INVALID_REQUEST' || error.status === 400) {
+      return '提交的信息不符合要求，请检查后重试。'
+    }
+    return error.message
+  }
+  return error?.message || '认证请求暂时无法完成，请稍后重试。'
+}
+
+async function refreshCurrentUser() {
+  authController?.abort()
+  authController = new AbortController()
+  authChecking.value = true
+  try {
+    currentUser.value = await fetchCurrentUser(authController.signal)
+  } catch (error) {
+    if (error.name !== 'AbortError' && error.status !== 401) {
+      authError.value = '暂时无法确认登录状态，请稍后重试。'
+    }
+    currentUser.value = null
+  } finally {
+    authChecking.value = false
+  }
+}
+
+async function submitAuth() {
+  authError.value = ''
+  authSuccess.value = ''
+  const validationError = validateAuthForm()
+  if (validationError) {
+    authError.value = validationError
+    return
+  }
+
+  authLoading.value = true
+  try {
+    if (authMode.value === 'register') {
+      await register({
+        email: authForm.email.trim(),
+        nickname: authForm.nickname.trim(),
+        password: authForm.password,
+      })
+      authMode.value = 'login'
+      authForm.nickname = ''
+      authForm.password = ''
+      authForm.confirmPassword = ''
+      authSuccess.value = '注册成功，请使用新账户登录。'
+    } else {
+      currentUser.value = await login({
+        email: authForm.email.trim(),
+        password: authForm.password,
+      })
+      authForm.password = ''
+      authForm.confirmPassword = ''
+      authSuccess.value = `登录成功，欢迎回来，${currentUser.value.nickname}。`
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      authError.value = authErrorMessage(error)
+    }
+  } finally {
+    authLoading.value = false
+  }
+}
+
+async function logoutCurrentUser() {
+  authError.value = ''
+  authSuccess.value = ''
+  authLoading.value = true
+  try {
+    await logout()
+    currentUser.value = null
+    authMode.value = 'login'
+    authForm.password = ''
+    authForm.confirmPassword = ''
+    authSuccess.value = '已退出登录。'
+  } catch (error) {
+    authError.value = authErrorMessage(error)
+  } finally {
+    authLoading.value = false
+  }
+}
+
+onMounted(() => {
+  loadGames()
+  refreshCurrentUser()
+})
 </script>
 
 <template>
@@ -180,6 +334,113 @@ onMounted(() => loadGames())
       </div>
       <span class="readonly-badge">只读浏览</span>
     </header>
+
+    <section class="auth-panel" aria-labelledby="auth-title">
+      <div class="section-heading auth-heading">
+        <div>
+          <p class="eyebrow">ACCOUNT</p>
+          <h2 id="auth-title">{{ currentUser ? '当前账户' : authMode === 'login' ? '登录 JoyLink' : '创建顾客账户' }}</h2>
+        </div>
+        <p class="section-hint">登录后可继续使用需要身份的功能</p>
+      </div>
+
+      <div v-if="authChecking" class="auth-status" role="status">正在确认登录状态…</div>
+
+      <div v-else-if="currentUser" class="auth-session">
+        <div>
+          <p class="auth-user-name">{{ currentUser.nickname }}</p>
+          <p class="auth-user-meta">{{ currentUser.email }} · {{ currentUser.role }}</p>
+        </div>
+        <button class="secondary-button auth-action" type="button" :disabled="authLoading" @click="logoutCurrentUser">
+          {{ authLoading ? '处理中…' : '退出登录' }}
+        </button>
+      </div>
+
+      <template v-else>
+        <div class="auth-tabs" role="tablist" aria-label="认证方式">
+          <button
+            type="button"
+            :class="['auth-tab', { active: authMode === 'login' }]"
+            :aria-selected="authMode === 'login'"
+            role="tab"
+            @click="switchAuthMode('login')"
+          >
+            登录
+          </button>
+          <button
+            type="button"
+            :class="['auth-tab', { active: authMode === 'register' }]"
+            :aria-selected="authMode === 'register'"
+            role="tab"
+            @click="switchAuthMode('register')"
+          >
+            注册
+          </button>
+        </div>
+
+        <form class="auth-form" novalidate @submit.prevent="submitAuth">
+          <label>
+            <span>邮箱</span>
+            <input
+              v-model="authForm.email"
+              type="email"
+              name="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              required
+            />
+          </label>
+
+          <label v-if="authMode === 'register'">
+            <span>昵称</span>
+            <input
+              v-model="authForm.nickname"
+              type="text"
+              name="nickname"
+              autocomplete="nickname"
+              maxlength="50"
+              placeholder="用于展示的昵称"
+              required
+            />
+          </label>
+
+          <label>
+            <span>密码</span>
+            <input
+              v-model="authForm.password"
+              type="password"
+              name="password"
+              :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
+              minlength="8"
+              maxlength="72"
+              placeholder="8–72 个 UTF-8 字节"
+              required
+            />
+          </label>
+
+          <label v-if="authMode === 'register'">
+            <span>确认密码</span>
+            <input
+              v-model="authForm.confirmPassword"
+              type="password"
+              name="confirmPassword"
+              autocomplete="new-password"
+              minlength="8"
+              maxlength="72"
+              placeholder="再次输入密码"
+              required
+            />
+          </label>
+
+          <button class="primary-button auth-submit" type="submit" :disabled="authLoading">
+            {{ authLoading ? '提交中…' : authMode === 'login' ? '登录' : '注册' }}
+          </button>
+        </form>
+      </template>
+
+      <p v-if="authError" class="auth-message auth-error" role="alert">{{ authError }}</p>
+      <p v-if="authSuccess" class="auth-message auth-success" role="status">{{ authSuccess }}</p>
+    </section>
 
     <section class="filter-panel" aria-labelledby="filter-title">
       <div class="section-heading">
