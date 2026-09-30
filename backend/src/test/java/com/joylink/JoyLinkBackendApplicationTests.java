@@ -7,6 +7,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.joylink.catalog.mapper.GameCatalogMapper;
 import com.joylink.auth.mapper.UserAccountMapper;
+import com.joylink.cart.mapper.RentalCartMapper;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -17,6 +18,9 @@ class JoyLinkBackendApplicationTests {
 
 	@MockitoBean
 	private UserAccountMapper userAccountMapper;
+
+	@MockitoBean
+	private RentalCartMapper rentalCartMapper;
 
 	@Test
 	void contextLoads() {
