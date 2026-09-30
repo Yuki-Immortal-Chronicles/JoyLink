@@ -4,6 +4,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 
 import { fetchGameById, fetchGames } from './api/catalog'
 import { AuthApiError, fetchCurrentUser, login, logout, register } from './api/auth'
+import {
+  CartApiError,
+  addCartItem,
+  fetchCart,
+  removeCartItem,
+  updateCart,
+} from './api/cart'
 
 const DEFAULT_PAGE_SIZE = 12
 
@@ -38,10 +45,16 @@ const authChecking = ref(true)
 const authLoading = ref(false)
 const authError = ref('')
 const authSuccess = ref('')
+const cart = ref(null)
+const cartLoading = ref(false)
+const cartError = ref('')
+const cartNotice = ref('')
+const cartAction = ref('')
 
 let listController
 let detailController
 let authController
+let cartController
 let latestListRequest = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
@@ -64,6 +77,10 @@ const emptyDescription = computed(() =>
     ? '可以调整筛选条件后重新查询。'
     : '接口当前返回空列表，页面不会自行填入演示数据。',
 )
+
+const cartItems = computed(() => (Array.isArray(cart.value?.items) ? cart.value.items : []))
+const cartGameIds = computed(() => new Set(cartItems.value.map((item) => Number(item.gameId))))
+const cartItemCount = computed(() => cartItems.value.length)
 
 function currentParams() {
   return {
@@ -153,6 +170,146 @@ function formatPlayers(game) {
 
 function formatLanguages(languages) {
   return Array.isArray(languages) && languages.length ? languages.join(' / ') : '语言信息待补充'
+}
+
+function cartErrorMessage(error) {
+  if (error instanceof CartApiError) {
+    if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      return '请先登录后使用租赁车。'
+    }
+    if (error.code === 'GAME_NOT_RENTABLE') {
+      return '该游戏当前不可加入租赁车。'
+    }
+    if (error.code === 'CART_ITEM_ALREADY_EXISTS') {
+      return '该游戏已在租赁车中。'
+    }
+    if (error.code === 'CART_ITEM_NOT_FOUND') {
+      return '该游戏已经不在租赁车中。'
+    }
+    if (error.code === 'INVALID_CART_REQUEST' || error.status === 400) {
+      return '租赁车参数不符合要求，请重试。'
+    }
+    return error.message
+  }
+  return error?.message || '租赁车暂时无法使用，请稍后重试。'
+}
+
+async function loadCart({ silent = false } = {}) {
+  if (!currentUser.value) {
+    cart.value = null
+    cartError.value = ''
+    if (!silent) {
+      cartNotice.value = '请先登录后使用租赁车。'
+    }
+    return
+  }
+
+  cartController?.abort()
+  cartController = new AbortController()
+  cartLoading.value = true
+  if (!silent) {
+    cartError.value = ''
+  }
+
+  try {
+    cart.value = await fetchCart(cartController.signal)
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      cart.value = null
+      cartError.value = cartErrorMessage(error)
+    }
+  } finally {
+    cartLoading.value = false
+  }
+}
+
+function clearCartMessages() {
+  cartError.value = ''
+  cartNotice.value = ''
+}
+
+async function setRentalDays(rentalDays) {
+  if (!currentUser.value) {
+    cartNotice.value = '请先登录后调整租期。'
+    return
+  }
+  if (!cart.value || cart.value.rentalDays === rentalDays) {
+    return
+  }
+
+  clearCartMessages()
+  cartAction.value = 'days'
+  try {
+    cart.value = await updateCart(rentalDays)
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      cartError.value = cartErrorMessage(error)
+    }
+  } finally {
+    cartAction.value = ''
+  }
+}
+
+async function addToCart(game) {
+  clearCartMessages()
+  if (!currentUser.value) {
+    cartNotice.value = '请先登录后加入租赁车。'
+    return
+  }
+  if (!game?.id || cartGameIds.value.has(Number(game.id))) {
+    return
+  }
+
+  cartAction.value = `add:${game.id}`
+  try {
+    cart.value = await addCartItem(game.id)
+    cartNotice.value = `已将“${game.name}”加入租赁车。`
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      cartError.value = cartErrorMessage(error)
+      if (error.code === 'CART_ITEM_ALREADY_EXISTS') {
+        await loadCart({ silent: true })
+      }
+    }
+  } finally {
+    cartAction.value = ''
+  }
+}
+
+async function removeFromCart(item) {
+  if (!currentUser.value || !item?.gameId) {
+    return
+  }
+
+  clearCartMessages()
+  cartAction.value = `remove:${item.gameId}`
+  try {
+    cart.value = await removeCartItem(item.gameId)
+    cartNotice.value = `已移除“${item.name}”。`
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      cartError.value = cartErrorMessage(error)
+      if (error.code === 'CART_ITEM_NOT_FOUND') {
+        await loadCart({ silent: true })
+      }
+    }
+  } finally {
+    cartAction.value = ''
+  }
+}
+
+function isInCart(game) {
+  return Boolean(game?.id && cartGameIds.value.has(Number(game.id)))
+}
+
+function cartButtonLabel(game) {
+  if (!currentUser.value) {
+    return '登录后加入'
+  }
+  if (isInCart(game)) {
+    return '已在租赁车'
+  }
+  return cartAction.value === `add:${game.id}` ? '加入中…' : '加入租赁车'
 }
 
 async function openDetail(game) {
@@ -255,8 +412,12 @@ async function refreshCurrentUser() {
       authError.value = '暂时无法确认登录状态，请稍后重试。'
     }
     currentUser.value = null
+    cart.value = null
   } finally {
     authChecking.value = false
+  }
+  if (currentUser.value) {
+    await loadCart({ silent: true })
   }
 }
 
@@ -287,6 +448,7 @@ async function submitAuth() {
         email: authForm.email.trim(),
         password: authForm.password,
       })
+      await loadCart({ silent: true })
       authForm.password = ''
       authForm.confirmPassword = ''
       authSuccess.value = `登录成功，欢迎回来，${currentUser.value.nickname}。`
@@ -306,7 +468,11 @@ async function logoutCurrentUser() {
   authLoading.value = true
   try {
     await logout()
+    cartController?.abort()
+    cartController = undefined
     currentUser.value = null
+    cart.value = null
+    clearCartMessages()
     authMode.value = 'login'
     authForm.password = ''
     authForm.confirmPassword = ''
@@ -332,7 +498,7 @@ onMounted(() => {
         <h1 id="page-title">Switch 卡带目录</h1>
         <p class="subtitle">先找到想玩的，再决定是否租回家。</p>
       </div>
-      <span class="readonly-badge">只读浏览</span>
+      <span class="readonly-badge">租赁准备</span>
     </header>
 
     <section class="auth-panel" aria-labelledby="auth-title">
@@ -442,6 +608,86 @@ onMounted(() => {
       <p v-if="authSuccess" class="auth-message auth-success" role="status">{{ authSuccess }}</p>
     </section>
 
+    <section class="cart-panel" aria-labelledby="cart-title">
+      <div class="section-heading cart-heading">
+        <div>
+          <p class="eyebrow">RENTAL CART</p>
+          <h2 id="cart-title">我的租赁车</h2>
+        </div>
+        <p class="section-hint">
+          {{ currentUser ? `${cartItemCount} 款卡带` : '登录后管理待租卡带' }}
+        </p>
+      </div>
+
+      <div v-if="!currentUser" class="cart-guest">
+        <p class="state-title">登录后加入租赁车</p>
+        <p>先浏览目录，登录后即可保存卡带和租期。</p>
+      </div>
+
+      <div v-else-if="cartLoading" class="cart-state" role="status">正在读取租赁车…</div>
+
+      <div v-else-if="cartError && !cart" class="cart-state cart-error" role="alert">
+        <p>{{ cartError }}</p>
+        <button class="secondary-button" type="button" @click="loadCart()">再试一次</button>
+      </div>
+
+      <template v-else-if="cart">
+        <div class="cart-toolbar">
+          <span class="cart-label">统一租期</span>
+          <div class="rental-days" role="group" aria-label="选择租期">
+            <button
+              v-for="days in [3, 7, 14]"
+              :key="days"
+              type="button"
+              :class="['rental-day', { active: cart.rentalDays === days }]"
+              :disabled="Boolean(cartAction)"
+              @click="setRentalDays(days)"
+            >
+              {{ days }} 天
+            </button>
+          </div>
+        </div>
+
+        <div v-if="cartItems.length" class="cart-layout">
+          <ul class="cart-items">
+            <li v-for="item in cartItems" :key="item.id || item.gameId" class="cart-item">
+              <div class="cart-item-cover cover-frame">
+                <img v-if="item.coverUrl" :src="item.coverUrl" :alt="`${item.name} 封面`" />
+                <span v-else class="cover-placeholder">无封面</span>
+              </div>
+              <div class="cart-item-info">
+                <h3>{{ item.name }}</h3>
+                <p>{{ formatMoney(item.dailyRent) }} / 天 · 押金 {{ formatMoney(item.deposit) }}</p>
+                <p class="cart-stock">可租库存 {{ item.availableQuantity ?? 0 }} / {{ item.totalQuantity ?? 0 }}</p>
+              </div>
+              <button
+                class="cart-remove"
+                type="button"
+                :disabled="Boolean(cartAction)"
+                @click="removeFromCart(item)"
+              >
+                {{ cartAction === `remove:${item.gameId}` ? '移除中…' : '移除' }}
+              </button>
+            </li>
+          </ul>
+
+          <aside class="cart-summary" aria-label="租赁车金额汇总">
+            <div><span>租金</span><strong>{{ formatMoney(cart.rentAmount) }}</strong></div>
+            <div><span>押金</span><strong>{{ formatMoney(cart.depositAmount) }}</strong></div>
+            <div class="cart-total"><span>应付总额</span><strong>{{ formatMoney(cart.payableAmount) }}</strong></div>
+          </aside>
+        </div>
+
+        <div v-else class="cart-empty">
+          <p class="state-title">租赁车还是空的</p>
+          <p>从目录中选择想玩的卡带，加入后会在这里统一计算。</p>
+        </div>
+      </template>
+
+      <p v-if="cartError && cart" class="cart-message cart-error" role="alert">{{ cartError }}</p>
+      <p v-if="cartNotice" class="cart-message cart-success" role="status">{{ cartNotice }}</p>
+    </section>
+
     <section class="filter-panel" aria-labelledby="filter-title">
       <div class="section-heading">
         <div>
@@ -545,7 +791,17 @@ onMounted(() => {
               </div>
             </dl>
             <p class="language-line">语言：{{ formatLanguages(game.languages) }}</p>
-            <button class="detail-button" type="button" @click="openDetail(game)">查看详情</button>
+            <div class="card-actions">
+              <button class="detail-button" type="button" @click="openDetail(game)">查看详情</button>
+              <button
+                class="cart-add-button"
+                type="button"
+                :disabled="isInCart(game) || Boolean(cartAction)"
+                @click="addToCart(game)"
+              >
+                {{ cartButtonLabel(game) }}
+              </button>
+            </div>
           </div>
         </article>
       </div>
@@ -584,6 +840,14 @@ onMounted(() => {
               <div><dt>押金</dt><dd>{{ formatMoney(selectedGame.deposit) }}</dd></div>
               <div><dt>可租库存</dt><dd>{{ selectedGame.availableQuantity ?? 0 }}</dd></div>
             </dl>
+            <button
+              class="detail-cart-button"
+              type="button"
+              :disabled="isInCart(selectedGame) || Boolean(cartAction)"
+              @click="addToCart(selectedGame)"
+            >
+              {{ cartButtonLabel(selectedGame) }}
+            </button>
           </div>
         </div>
       </section>
