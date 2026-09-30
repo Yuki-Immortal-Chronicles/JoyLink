@@ -19,6 +19,7 @@ import {
   setDefaultAddress,
   updateAddress,
 } from './api/address'
+import { OrderApiError, createOrder, fetchOrders } from './api/order'
 
 const DEFAULT_PAGE_SIZE = 12
 
@@ -66,12 +67,20 @@ const addressAction = ref('')
 const addressFormOpen = ref(false)
 const addressEditingId = ref(null)
 const addressForm = reactive(createEmptyAddressForm())
+const selectedAddressId = ref('')
+const orders = ref([])
+const ordersLoading = ref(false)
+const ordersError = ref('')
+const orderNotice = ref('')
+const orderAction = ref('')
 
 let listController
 let detailController
 let authController
 let cartController
 let addressController
+let orderController
+let orderCreateController
 let latestListRequest = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
@@ -100,6 +109,13 @@ const cartGameIds = computed(() => new Set(cartItems.value.map((item) => Number(
 const cartItemCount = computed(() => cartItems.value.length)
 const addressList = computed(() => (Array.isArray(addresses.value) ? addresses.value : []))
 const addressFormTitle = computed(() => (addressEditingId.value ? '编辑收货地址' : '新增收货地址'))
+const selectedAddress = computed(() =>
+  addressList.value.find((address) => String(address.id) === String(selectedAddressId.value)) || null,
+)
+const orderList = computed(() => (Array.isArray(orders.value) ? orders.value : []))
+const canCreateOrder = computed(() =>
+  Boolean(currentUser.value && cartItemCount.value > 0 && selectedAddress.value && !orderAction.value),
+)
 
 function currentParams() {
   return {
@@ -360,6 +376,15 @@ function addressErrorMessage(error) {
   return error?.message || '收货地址暂时无法使用，请稍后重试。'
 }
 
+function syncSelectedAddress() {
+  const current = addressList.value.find((address) => String(address.id) === String(selectedAddressId.value))
+  if (current) {
+    return
+  }
+  const preferred = addressList.value.find((address) => address.isDefault) || addressList.value[0]
+  selectedAddressId.value = preferred ? String(preferred.id) : ''
+}
+
 async function loadAddresses({ silent = false } = {}) {
   if (!currentUser.value) {
     addresses.value = []
@@ -380,9 +405,11 @@ async function loadAddresses({ silent = false } = {}) {
   try {
     const result = await fetchAddresses(addressController.signal)
     addresses.value = Array.isArray(result) ? result : []
+    syncSelectedAddress()
   } catch (error) {
     if (error.name !== 'AbortError') {
       addresses.value = []
+      selectedAddressId.value = ''
       addressError.value = addressErrorMessage(error)
     }
   } finally {
@@ -544,6 +571,144 @@ async function removeAddress(address) {
   }
 }
 
+function orderErrorMessage(error) {
+  if (error instanceof OrderApiError) {
+    if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      return '请先登录后查看订单。'
+    }
+    if (error.code === 'INVALID_ORDER_REQUEST' || error.status === 400) {
+      return '下单参数不符合要求，请重新选择收货地址。'
+    }
+    if (error.code === 'ADDRESS_NOT_FOUND') {
+      return '所选收货地址不存在，请重新选择。'
+    }
+    if (error.code === 'EMPTY_CART') {
+      return '租赁车为空，请先加入想租的卡带。'
+    }
+    if (error.code === 'GAME_NOT_RENTABLE') {
+      return '租赁车中有卡带已不可租，请刷新租赁车后重试。'
+    }
+    if (error.code === 'ORDER_NOT_FOUND' || error.status === 404) {
+      return '该订单不存在，可能已被移除。'
+    }
+    return error.message
+  }
+  return error?.message || '订单暂时无法处理，请稍后重试。'
+}
+
+async function loadOrders({ silent = false } = {}) {
+  if (!currentUser.value) {
+    orders.value = []
+    ordersError.value = ''
+    if (!silent) {
+      orderNotice.value = '请先登录后查看订单。'
+    }
+    return
+  }
+
+  orderController?.abort()
+  orderController = new AbortController()
+  ordersLoading.value = true
+  if (!silent) {
+    ordersError.value = ''
+  }
+
+  try {
+    const result = await fetchOrders(orderController.signal)
+    orders.value = Array.isArray(result) ? result : []
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      orders.value = []
+      ordersError.value = orderErrorMessage(error)
+    }
+  } finally {
+    ordersLoading.value = false
+  }
+}
+
+function clearOrderMessages() {
+  ordersError.value = ''
+  orderNotice.value = ''
+}
+
+async function createPendingOrder() {
+  clearOrderMessages()
+  if (!currentUser.value) {
+    orderNotice.value = '请先登录后创建订单。'
+    return
+  }
+  if (!cartItemCount.value) {
+    ordersError.value = '租赁车为空，请先加入想租的卡带。'
+    return
+  }
+  if (!selectedAddress.value) {
+    ordersError.value = '请选择一个收货地址。'
+    return
+  }
+
+  orderCreateController?.abort()
+  orderCreateController = new AbortController()
+  orderAction.value = 'create'
+  try {
+    const result = await createOrder(Number(selectedAddressId.value), orderCreateController.signal)
+    orderNotice.value = result?.orderNo
+      ? `订单 ${result.orderNo} 已创建，当前状态为待支付。`
+      : '待支付订单已创建。'
+    await Promise.all([loadCart({ silent: true }), loadOrders({ silent: true })])
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      ordersError.value = orderErrorMessage(error)
+      if (error.code === 'ADDRESS_NOT_FOUND') {
+        await loadAddresses({ silent: true })
+      }
+      if (error.code === 'EMPTY_CART' || error.code === 'GAME_NOT_RENTABLE') {
+        await loadCart({ silent: true })
+      }
+    }
+  } finally {
+    orderAction.value = ''
+  }
+}
+
+function orderStatusLabel(status) {
+  const labels = {
+    PENDING_PAYMENT: '待支付',
+    PAID: '已支付',
+    RENTING: '租赁中',
+    RETURNED: '已归还',
+    CANCELLED: '已取消',
+  }
+  return labels[status] || status || '未知状态'
+}
+
+function formatOrderDate(value) {
+  if (!value) {
+    return '创建时间待补充'
+  }
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return String(value)
+  }
+  return date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function orderItemsLabel(order) {
+  const names = Array.isArray(order?.items)
+    ? order.items.map((item) => item.gameName).filter(Boolean)
+    : []
+  if (!names.length) {
+    return '暂无条目'
+  }
+  return names.join('、')
+}
+
+function orderAddressLabel(address) {
+  if (!address) {
+    return '地址快照暂缺'
+  }
+  return `${address.receiverName || ''} ${address.phone || ''} · ${address.province || ''} ${address.city || ''} ${address.district || ''} ${address.detail || ''}`.trim()
+}
+
 async function openDetail(game) {
   detailController?.abort()
   detailController = new AbortController()
@@ -646,12 +811,15 @@ async function refreshCurrentUser() {
     currentUser.value = null
     cart.value = null
     addresses.value = []
+    selectedAddressId.value = ''
+    orders.value = []
   } finally {
     authChecking.value = false
   }
   if (currentUser.value) {
     await loadCart({ silent: true })
     await loadAddresses({ silent: true })
+    await loadOrders({ silent: true })
   }
 }
 
@@ -684,6 +852,7 @@ async function submitAuth() {
       })
       await loadCart({ silent: true })
       await loadAddresses({ silent: true })
+      await loadOrders({ silent: true })
       authForm.password = ''
       authForm.confirmPassword = ''
       authSuccess.value = `登录成功，欢迎回来，${currentUser.value.nickname}。`
@@ -707,11 +876,20 @@ async function logoutCurrentUser() {
     cartController = undefined
     addressController?.abort()
     addressController = undefined
+    orderController?.abort()
+    orderController = undefined
+    orderCreateController?.abort()
+    orderCreateController = undefined
     currentUser.value = null
     cart.value = null
     addresses.value = []
+    selectedAddressId.value = ''
+    orders.value = []
+    ordersError.value = ''
+    orderAction.value = ''
     clearCartMessages()
     clearAddressMessages()
+    clearOrderMessages()
     closeAddressForm()
     authMode.value = 'login'
     authForm.password = ''
@@ -1064,6 +1242,114 @@ onMounted(() => {
         {{ addressError }}
       </p>
       <p v-if="addressNotice" class="address-message address-success" role="status">{{ addressNotice }}</p>
+    </section>
+
+    <section class="order-panel" aria-labelledby="order-create-title">
+      <div class="section-heading order-heading">
+        <div>
+          <p class="eyebrow">CHECKOUT</p>
+          <h2 id="order-create-title">确认下单</h2>
+        </div>
+        <p class="section-hint">只创建待支付订单，不处理支付</p>
+      </div>
+
+      <div v-if="!currentUser" class="order-guest">
+        <p class="state-title">登录后确认订单</p>
+        <p>登录后选择收货地址，并提交当前租赁车中的卡带。</p>
+      </div>
+
+      <template v-else>
+        <div v-if="addressList.length" class="order-checkout-grid">
+          <div class="order-checkout-main">
+            <label class="order-address-select">
+              <span>收货地址</span>
+              <select v-model="selectedAddressId" :disabled="Boolean(orderAction)">
+                <option value="" disabled>请选择收货地址</option>
+                <option v-for="address in addressList" :key="address.id" :value="String(address.id)">
+                  {{ address.receiverName }} · {{ address.phone }} · {{ address.detail }}
+                  {{ address.isDefault ? '（默认）' : '' }}
+                </option>
+              </select>
+            </label>
+
+            <div class="order-cart-preview">
+              <div class="order-preview-heading">
+                <span>当前租赁车</span>
+                <strong>{{ cartItemCount }} 款 · {{ cart?.rentalDays || '—' }} 天</strong>
+              </div>
+              <p v-if="cartItems.length" class="order-preview-items">
+                {{ cartItems.map((item) => item.name).join('、') }}
+              </p>
+              <p v-else class="order-preview-empty">租赁车为空，请先从目录加入卡带。</p>
+            </div>
+          </div>
+
+          <aside class="order-summary" aria-label="订单金额预览">
+            <div><span>租金</span><strong>{{ formatMoney(cart?.rentAmount) }}</strong></div>
+            <div><span>押金</span><strong>{{ formatMoney(cart?.depositAmount) }}</strong></div>
+            <div class="order-total"><span>应付总额</span><strong>{{ formatMoney(cart?.payableAmount) }}</strong></div>
+            <button
+              class="primary-button order-submit"
+              type="button"
+              :disabled="!canCreateOrder"
+              @click="createPendingOrder"
+            >
+              {{ orderAction === 'create' ? '创建中…' : '创建待支付订单' }}
+            </button>
+          </aside>
+        </div>
+
+        <div v-else class="order-empty-address">
+          <p class="state-title">请先添加收货地址</p>
+          <p>订单会保存下单时的地址快照，请在上方地址区新增地址后继续。</p>
+        </div>
+      </template>
+
+      <p v-if="ordersError" class="order-message order-error" role="alert">{{ ordersError }}</p>
+      <p v-if="orderNotice" class="order-message order-success" role="status">{{ orderNotice }}</p>
+    </section>
+
+    <section class="orders-panel" aria-labelledby="orders-title">
+      <div class="section-heading orders-heading">
+        <div>
+          <p class="eyebrow">MY ORDERS</p>
+          <h2 id="orders-title">我的订单</h2>
+        </div>
+        <p class="section-hint">订单金额和地址均为下单时快照</p>
+      </div>
+
+      <div v-if="!currentUser" class="orders-guest">
+        <p class="state-title">登录后查看订单</p>
+        <p>创建待支付订单后，订单会保存在这里。</p>
+      </div>
+      <div v-else-if="ordersLoading" class="orders-state" role="status">正在读取订单…</div>
+      <div v-else-if="ordersError && !orderList.length" class="orders-state order-error" role="alert">
+        <p>{{ ordersError }}</p>
+        <button class="secondary-button" type="button" @click="loadOrders()">再试一次</button>
+      </div>
+      <div v-else-if="orderList.length" class="orders-list">
+        <article v-for="order in orderList" :key="order.id" class="order-card">
+          <div class="order-card-heading">
+            <div>
+              <strong>{{ order.orderNo || `订单 #${order.id}` }}</strong>
+              <span>{{ formatOrderDate(order.createdAt) }}</span>
+            </div>
+            <span :class="['order-status-badge', { pending: order.status === 'PENDING_PAYMENT' }]">
+              {{ orderStatusLabel(order.status) }}
+            </span>
+          </div>
+          <div class="order-card-body">
+            <p><span>条目</span>{{ orderItemsLabel(order) }}</p>
+            <p><span>租期</span>{{ order.rentalDays || '—' }} 天</p>
+            <p><span>应付</span><strong>{{ formatMoney(order.payableAmount) }}</strong></p>
+            <p class="order-address-snapshot"><span>地址</span>{{ orderAddressLabel(order.shippingAddress) }}</p>
+          </div>
+        </article>
+      </div>
+      <div v-else class="orders-empty">
+        <p class="state-title">还没有订单</p>
+        <p>确认下单后，待支付订单会显示在这里。</p>
+      </div>
     </section>
 
     <section class="filter-panel" aria-labelledby="filter-title">
