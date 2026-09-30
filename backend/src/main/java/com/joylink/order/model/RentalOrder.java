@@ -1,0 +1,37 @@
+package com.joylink.order.model;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/** rental_order 主表记录。 */
+public class RentalOrder {
+
+    private Long id;
+    private String orderNo;
+    private Long userId;
+    private String status;
+    private Integer rentalDays;
+    private BigDecimal rentAmount;
+    private BigDecimal depositAmount;
+    private BigDecimal payableAmount;
+    private LocalDateTime createdAt;
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getOrderNo() { return orderNo; }
+    public void setOrderNo(String orderNo) { this.orderNo = orderNo; }
+    public Long getUserId() { return userId; }
+    public void setUserId(Long userId) { this.userId = userId; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public Integer getRentalDays() { return rentalDays; }
+    public void setRentalDays(Integer rentalDays) { this.rentalDays = rentalDays; }
+    public BigDecimal getRentAmount() { return rentAmount; }
+    public void setRentAmount(BigDecimal rentAmount) { this.rentAmount = rentAmount; }
+    public BigDecimal getDepositAmount() { return depositAmount; }
+    public void setDepositAmount(BigDecimal depositAmount) { this.depositAmount = depositAmount; }
+    public BigDecimal getPayableAmount() { return payableAmount; }
+    public void setPayableAmount(BigDecimal payableAmount) { this.payableAmount = payableAmount; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+}
