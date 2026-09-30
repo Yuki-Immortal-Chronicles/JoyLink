@@ -25,7 +25,7 @@
 ## 过程记录
 
 - [开发记录](docs/development-log.md)：记录真实完成内容、验证结果和限制。
-- [AI 使用记录](docs/ai-usage-log.md)：记录 AI 辅助范围及人工审查。
+- [AI 使用记录](docs/ai-usage-log.md)：记录各阶段的 AI 辅助内容。
 - [开发环境检查](docs/environment.md)：记录启动前的只读检查与待补齐工具。
 - [数据库设计](docs/database-design.md)：记录表关系、状态机、事务边界及初始化脚本说明。
 - [游戏目录接口约定](docs/catalog-api.md)：记录第一个业务切片的 URL、筛选参数、响应字段和验证边界。
