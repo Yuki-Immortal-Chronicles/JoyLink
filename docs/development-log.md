@@ -81,3 +81,11 @@
 - 完成：用浏览器原生 `fetch` 接入目录接口，增加关键词、分类 ID、语言、游玩人数和库存筛选，提供加载、错误、空目录、分页和详情弹窗状态；开发服务器将 `/api` 代理到本地 Spring Boot。
 - 边界：页面只读取后端返回的数据，不填充演示卡带，不实现登录、租赁车、订单或任何写操作。
 - 验证：Node.js `24.19.0`、npm `11.17.0` 下 `npm run build` 成功，Vite 转换 12 个模块；普通受限环境首次出现 Windows `spawn EPERM`，在受控权限下重跑成功。后端连接上下文已完成真实 smoke test，但尚未在浏览器中发起目录请求，也没有把生产构建或连接测试当作接口联调成功。
+
+## 2026-09-30：顾客账户认证切片
+
+- 完成：增加注册、登录、当前会话和注销 API；注册固定创建 `CUSTOMER`/`ACTIVE` 账户，登录使用服务端 `HttpSession`，注销使 Session 失效并过期 `JSESSIONID` Cookie。
+- 安全边界：密码使用 BCrypt 哈希，注册和响应不包含密码哈希；邮箱规范化，密码限制为 8–72 个 UTF-8 字节；登录轮换 Session ID，Session 只保存用户 ID；禁用账户、未知邮箱和错误密码统一返回认证失败。
+- 配置：增加 `spring-security-crypto`、HttpOnly/SameSite Cookie、30 分钟 Session 超时和可选的 `JOYLINK_SESSION_COOKIE_SECURE`。
+- 测试：认证控制器 8 项、服务 7 项、认证 XML 解析 1 项，加上目录和既有测试共 25 项；JDK 17 下 `mvnw -o test` 为 25 项运行、0 失败、0 错误、1 项真实数据库测试因未提供密码而跳过。
+- 限制：尚未向空数据库写入测试账户，也未做真实注册/登录业务写入测试；CSRF/Origin 校验、登录限流和多实例 Session 存储留到写操作和部署阶段补齐。

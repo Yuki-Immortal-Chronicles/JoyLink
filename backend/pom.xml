@@ -26,6 +26,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-validation</artifactId>
 		</dependency>
+		<!-- AI 辅助：仅引入 BCrypt 编码器；认证边界和依赖选择经项目使用者确认。 -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-crypto</artifactId>
+		</dependency>
 		<!-- AI 辅助：依赖选择经 Codex 建议，并由项目使用者确认后实测。 -->
 		<dependency>
 			<groupId>org.mybatis.spring.boot</groupId>
