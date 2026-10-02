@@ -55,4 +55,4 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
 在 Windows 中文项目路径下，`spring-boot:run` 的派生进程有时会把 classpath 中的中文目录转换成问号，进而报 `ClassNotFoundException`。使用可执行 JAR 可以绕过这个路径兼容性问题；这不是数据库密码错误。
 
-默认端口为 `8080`。如需覆盖地址或用户名，可分别设置 `JOYLINK_DB_URL`、`JOYLINK_DB_USERNAME`；生产环境可将 `JOYLINK_SESSION_COOKIE_SECURE` 设为 `true`。当前尚未实现健康检查、订单、邮件和管理员 API；这些将在后续独立提交中实现。
+默认端口为 `8080`。如需覆盖地址或用户名，可分别设置 `JOYLINK_DB_URL`、`JOYLINK_DB_USERNAME`；生产环境可将 `JOYLINK_SESSION_COOKIE_SECURE` 设为 `true`。当前尚未实现健康检查、模拟支付、邮件和管理员 API；这些将在后续独立提交中实现。
