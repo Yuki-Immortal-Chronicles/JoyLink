@@ -14,6 +14,8 @@ public class RentalOrder {
     private BigDecimal rentAmount;
     private BigDecimal depositAmount;
     private BigDecimal payableAmount;
+    private LocalDateTime paidAt;
+    private Integer version;
     private LocalDateTime createdAt;
 
     public Long getId() { return id; }
@@ -32,6 +34,10 @@ public class RentalOrder {
     public void setDepositAmount(BigDecimal depositAmount) { this.depositAmount = depositAmount; }
     public BigDecimal getPayableAmount() { return payableAmount; }
     public void setPayableAmount(BigDecimal payableAmount) { this.payableAmount = payableAmount; }
+    public LocalDateTime getPaidAt() { return paidAt; }
+    public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
+    public Integer getVersion() { return version; }
+    public void setVersion(Integer version) { this.version = version; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

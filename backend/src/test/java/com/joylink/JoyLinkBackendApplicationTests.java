@@ -10,6 +10,7 @@ import com.joylink.auth.mapper.UserAccountMapper;
 import com.joylink.address.mapper.UserAddressMapper;
 import com.joylink.cart.mapper.RentalCartMapper;
 import com.joylink.order.mapper.RentalOrderMapper;
+import com.joylink.payment.mapper.PaymentMapper;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -29,6 +30,9 @@ class JoyLinkBackendApplicationTests {
 
 	@MockitoBean
 	private RentalOrderMapper rentalOrderMapper;
+
+	@MockitoBean
+	private PaymentMapper paymentMapper;
 
 	@Test
 	void contextLoads() {
