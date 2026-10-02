@@ -20,6 +20,7 @@ import {
   updateAddress,
 } from './api/address'
 import { OrderApiError, createOrder, fetchOrders } from './api/order'
+import { PaymentApiError, payOrder } from './api/payment'
 
 const DEFAULT_PAGE_SIZE = 12
 
@@ -73,6 +74,8 @@ const ordersLoading = ref(false)
 const ordersError = ref('')
 const orderNotice = ref('')
 const orderAction = ref('')
+const paymentAction = ref('')
+const paymentRequests = reactive({})
 
 let listController
 let detailController
@@ -81,6 +84,7 @@ let cartController
 let addressController
 let orderController
 let orderCreateController
+let paymentController
 let latestListRequest = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
@@ -596,6 +600,71 @@ function orderErrorMessage(error) {
   return error?.message || '订单暂时无法处理，请稍后重试。'
 }
 
+function paymentErrorMessage(error) {
+  if (error instanceof PaymentApiError) {
+    if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      return '登录状态已失效，请重新登录后支付。'
+    }
+    if (error.code === 'INSUFFICIENT_STOCK') {
+      return '库存不足，订单仍为待支付；补充库存后可以再次尝试。'
+    }
+    if (error.code === 'PAYMENT_REQUEST_CONFLICT') {
+      return '该订单已有不同的支付尝试，请刷新订单后重试。'
+    }
+    if (error.code === 'PAYMENT_ORDER_STATE_CONFLICT') {
+      return '订单状态已经变化，请刷新订单列表。'
+    }
+    if (error.code === 'ORDER_NOT_FOUND' || error.status === 404) {
+      return '该订单不存在，可能已被移除。'
+    }
+    if (error.code === 'INVALID_PAYMENT_REQUEST' || error.status === 400) {
+      return '支付请求参数不符合要求，请重试。'
+    }
+    return error.message
+  }
+  return error?.message || '模拟支付暂时无法完成，请稍后重试。'
+}
+
+function requestNoForOrder(order) {
+  const key = String(order?.id || '')
+  if (!key) {
+    return ''
+  }
+  if (!paymentRequests[key]) {
+    const randomPart = globalThis.crypto?.randomUUID?.()
+      || `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    paymentRequests[key] = `joylink-${randomPart}`.slice(0, 64)
+  }
+  return paymentRequests[key]
+}
+
+async function payPendingOrder(order) {
+  if (!currentUser.value || !order?.id || order.status !== 'PENDING_PAYMENT') {
+    return
+  }
+
+  clearOrderMessages()
+  paymentController?.abort()
+  paymentController = new AbortController()
+  paymentAction.value = `pay:${order.id}`
+  try {
+    const requestNo = requestNoForOrder(order)
+    const result = await payOrder(order.id, requestNo, paymentController.signal)
+    orderNotice.value = result?.orderNo
+      ? `订单 ${result.orderNo} 支付成功，已进入待发货。`
+      : '模拟支付成功，订单已进入待发货。'
+    await Promise.all([loadOrders({ silent: true }), loadGames()])
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      ordersError.value = paymentErrorMessage(error)
+      // 保留当前订单的请求号，库存补充后可用同一请求号重试。
+      await loadOrders({ silent: true })
+    }
+  } finally {
+    paymentAction.value = ''
+  }
+}
+
 async function loadOrders({ silent = false } = {}) {
   if (!currentUser.value) {
     orders.value = []
@@ -673,9 +742,11 @@ async function createPendingOrder() {
 function orderStatusLabel(status) {
   const labels = {
     PENDING_PAYMENT: '待支付',
-    PAID: '已支付',
+    PENDING_SHIPMENT: '待发货',
+    SHIPPED: '已发货',
     RENTING: '租赁中',
-    RETURNED: '已归还',
+    RETURN_REQUESTED: '待归还',
+    COMPLETED: '已完成',
     CANCELLED: '已取消',
   }
   return labels[status] || status || '未知状态'
@@ -880,6 +951,8 @@ async function logoutCurrentUser() {
     orderController = undefined
     orderCreateController?.abort()
     orderCreateController = undefined
+    paymentController?.abort()
+    paymentController = undefined
     currentUser.value = null
     cart.value = null
     addresses.value = []
@@ -887,6 +960,8 @@ async function logoutCurrentUser() {
     orders.value = []
     ordersError.value = ''
     orderAction.value = ''
+    paymentAction.value = ''
+    Object.keys(paymentRequests).forEach((key) => delete paymentRequests[key])
     clearCartMessages()
     clearAddressMessages()
     clearOrderMessages()
@@ -1343,6 +1418,17 @@ onMounted(() => {
             <p><span>租期</span>{{ order.rentalDays || '—' }} 天</p>
             <p><span>应付</span><strong>{{ formatMoney(order.payableAmount) }}</strong></p>
             <p class="order-address-snapshot"><span>地址</span>{{ orderAddressLabel(order.shippingAddress) }}</p>
+          </div>
+          <div v-if="order.status === 'PENDING_PAYMENT'" class="order-card-actions">
+            <button
+              class="primary-button order-pay-button"
+              type="button"
+              :disabled="Boolean(paymentAction)"
+              @click="payPendingOrder(order)"
+            >
+              {{ paymentAction === `pay:${order.id}` ? '支付中…' : '模拟支付' }}
+            </button>
+            <span class="order-pay-hint">本地模拟，不产生真实扣款</span>
           </div>
         </article>
       </div>

@@ -766,6 +766,26 @@ h1 {
   grid-column: 1 / -1;
 }
 
+.order-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e6e1d8;
+}
+
+.order-pay-button {
+  min-width: 108px;
+  min-height: 36px;
+  padding: 0 13px;
+}
+
+.order-pay-hint {
+  color: #aaa59b;
+  font-size: 0.7rem;
+}
+
 .auth-heading {
   margin-bottom: 18px;
 }
