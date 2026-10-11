@@ -8,6 +8,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class SessionExceptionHandler {
+    @ExceptionHandler(com.joylink.auth.exception.AdminRequiredException.class)
+    public ResponseEntity<AuthError> forbidden() {
+        return ResponseEntity.status(403)
+                .body(new AuthError("ADMIN_REQUIRED", "此操作需要管理员权限"));
+    }
+
     @ExceptionHandler(AuthenticationRequiredException.class)
     public ResponseEntity<AuthError> unauthenticated() {
         return ResponseEntity.status(401)

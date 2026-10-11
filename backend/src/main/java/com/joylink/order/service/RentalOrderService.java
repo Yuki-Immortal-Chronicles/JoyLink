@@ -198,7 +198,9 @@ public class RentalOrderService {
         return new OrderResponse(order.getId(), order.getOrderNo(), order.getStatus(),
                 order.getRentalDays(), money(order.getRentAmount()), money(order.getDepositAmount()),
                 money(order.getPayableAmount()), order.getCreatedAt(), addressResponse,
-                itemResponses, historyResponses);
+                itemResponses, historyResponses, order.getShippedAt() == null ? null :
+                    new com.joylink.order.dto.ShipmentResponse(order.getOutboundCarrier(),
+                            order.getOutboundTrackingNo(), order.getShippedAt()));
     }
 
     private void requirePositiveUserId(long userId) {

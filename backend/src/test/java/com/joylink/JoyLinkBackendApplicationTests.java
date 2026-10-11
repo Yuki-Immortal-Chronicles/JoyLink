@@ -16,6 +16,9 @@ import com.joylink.payment.mapper.PaymentMapper;
 @ActiveProfiles("test")
 class JoyLinkBackendApplicationTests {
 
+    @MockitoBean
+    private com.joylink.shipment.mapper.ShipmentMapper shipmentMapper;
+
 	@MockitoBean
 	private GameCatalogMapper gameCatalogMapper;
 

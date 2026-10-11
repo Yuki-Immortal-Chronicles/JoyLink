@@ -16,8 +16,14 @@ import com.joylink.order.exception.OrderNotFoundException;
 import com.joylink.order.exception.OrderUnauthenticatedException;
 
 /** 订单接口稳定错误映射。 */
-@RestControllerAdvice(assignableTypes = RentalOrderController.class)
+@RestControllerAdvice(assignableTypes = {RentalOrderController.class,
+        com.joylink.shipment.controller.AdminOrderController.class})
 public class RentalOrderExceptionHandler {
+    @ExceptionHandler(com.joylink.shipment.exception.ShipmentStateException.class)
+    public ResponseEntity<OrderError> shipmentConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new OrderError("SHIPMENT_STATE_CONFLICT", "订单状态或物流信息不允许本次发货"));
+    }
 
     @ExceptionHandler(OrderUnauthenticatedException.class)
     public ResponseEntity<OrderError> unauthenticated() {

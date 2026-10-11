@@ -54,4 +54,6 @@ $env:JOYLINK_TEST_DB_USERNAME = '测试实例账户'
 
 仅当 URL 明确以 `/joylink_review_test` 结尾时运行；未配置时会跳过，不能记为通过。测试包括失败支付恢复、扣库存后异常回滚、订单归属、禁用账户、分页，以及两类各重复 10 次的并发支付。2026-10-12 使用临时 MySQL 8.0.46 实例完成实际验证，未连接原有业务库。
 
+后续新增发货测试：管理员权限与降权/停用、物流与待发送邮件入库、重复提交、分页、事务回滚，以及重复 5 次的同订单并发发货。测试只使用虚构管理员账户，不初始化业务库管理员；邮件仅检查 `PENDING` 记录，没有发送真实邮件。
+
 接口契约见 `docs/catalog-api.md`、`docs/auth-api.md`、`docs/address-api.md`、`docs/cart-api.md`、`docs/order-api.md` 和 `docs/payment-api.md`。会话由 Servlet 容器维护，业务接口通过共同的 CurrentUser 服务重新检查账号有效性。生产环境应通过 HTTPS 并设置 `JOYLINK_SESSION_COOKIE_SECURE=true`。

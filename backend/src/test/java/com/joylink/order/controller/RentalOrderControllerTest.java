@@ -119,6 +119,6 @@ class RentalOrderControllerTest {
     private OrderResponse response() {
         return new OrderResponse(900L, "JLTEST001", "PENDING_PAYMENT", 3,
                 new BigDecimal("36.00"), new BigDecimal("80.00"), new BigDecimal("116.00"),
-                LocalDateTime.of(2026, 9, 30, 20, 0), null, List.of(), List.of());
+                LocalDateTime.of(2026, 9, 30, 20, 0), null, List.of(), List.of(), null);
     }
 }

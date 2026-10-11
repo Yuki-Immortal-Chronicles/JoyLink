@@ -14,6 +14,9 @@
         <result property="depositAmount" column="deposit_amount" />
         <result property="payableAmount" column="payable_amount" />
         <result property="createdAt" column="created_at" />
+        <result property="outboundCarrier" column="outbound_carrier" />
+        <result property="outboundTrackingNo" column="outbound_tracking_no" />
+        <result property="shippedAt" column="shipped_at" />
     </resultMap>
 
     <resultMap id="orderAddressMap" type="com.joylink.order.mapper.model.OrderAddressRow">
@@ -150,7 +153,7 @@
 
     <select id="findOrderByIdAndUserId" resultMap="orderMap">
         SELECT id, order_no, user_id, status, rental_days, rent_amount, deposit_amount,
-               payable_amount, created_at
+               payable_amount, created_at, outbound_carrier, outbound_tracking_no, shipped_at
         FROM rental_order
         WHERE id = #{orderId}
           AND user_id = #{userId}
