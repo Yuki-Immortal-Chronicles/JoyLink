@@ -12,6 +12,8 @@ import com.joylink.cart.model.RentalCart;
 import com.joylink.order.dto.OrderAddressResponse;
 import com.joylink.order.dto.OrderItemResponse;
 import com.joylink.order.dto.OrderResponse;
+import com.joylink.order.dto.OrderPage;
+import com.joylink.order.dto.OrderSummary;
 import com.joylink.order.dto.OrderStatusHistoryResponse;
 import com.joylink.order.exception.EmptyCartException;
 import com.joylink.order.exception.InvalidOrderRequestException;
@@ -102,16 +104,16 @@ public class RentalOrderService {
     }
 
     @Transactional(readOnly = true)
-    public List<OrderResponse> list(long userId) {
+    public OrderPage list(long userId, int page, int size) {
         requirePositiveUserId(userId);
-        List<RentalOrder> orders = mapper.findOrdersByUserId(userId);
-        if (orders == null) {
-            return List.of();
+        if (page < 1 || size < 1 || size > 50) {
+            throw new InvalidOrderRequestException();
         }
-        return orders.stream().map(order -> toResponse(order,
-                mapper.findShippingAddressByOrderId(order.getId()),
-                mapper.findOrderItems(order.getId()),
-                mapper.findOrderStatusHistory(order.getId()))).toList();
+        long offset = ((long) page - 1) * size;
+        var orders = mapper.findOrdersByUserId(userId, offset, size);
+        return new OrderPage(orders.stream()
+                .map(OrderSummary::from).toList(),
+                mapper.countOrdersByUserId(userId), page, size);
     }
 
     @Transactional(readOnly = true)

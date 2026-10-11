@@ -29,30 +29,29 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 - 用户名：`joylink_app`
 - 密码：项目默认配置仅引用当前进程的 `JOYLINK_DB_PASSWORD` 环境变量，不设置默认值
 
-在 PowerShell 中运行真实连接测试：
+本地开发可以在 `backend/application-local.properties` 中设置 `spring.datasource.password`。该文件已被 Git 忽略；用 `local` profile 运行时由 Spring Boot 读取。环境变量配置仍可使用。
+
+## 标准启动
+
+本项目当前中文目录曾导致 Maven 派生 Java 进程的 classpath 乱码。应先将完整项目（包含 Git 历史）移动到纯英文路径，再在 `backend` 目录运行：
 
 ```powershell
-.\scripts\test-database-connection.ps1
+.\mvnw.cmd "-Dspring-boot.run.profiles=local" spring-boot:run
 ```
 
-脚本固定连接本机 `joylink` 和 `joylink_app`，避免继承意外的远程连接地址。它会在本地提示输入应用密码，在测试期间临时放入当前 PowerShell 进程环境供 Maven 子进程继承，结束后恢复或移除相关环境变量；密码不会写入项目文件或命令行参数。测试核对实际数据库名、匹配到的 MySQL 账户、16 张表以及 MyBatis 自动配置，不写入业务数据。
+此次修复没有移动工作目录。已有的 `scripts` 是历史辅助工具，不作为推荐启动或每日检查流程。默认端口为 8080；已有演示数据 SQL 位于 `database/fixtures/catalog-demo.sql`，不会随启动自动导入。
 
-目录查询、认证、收货地址、租赁车、订单和模拟支付接口契约分别见 `docs/catalog-api.md`、`docs/auth-api.md`、`docs/address-api.md`、`docs/cart-api.md`、`docs/order-api.md`、`docs/payment-api.md`。MyBatis XML 位于 `src/main/resources/mapper/`，后续新增查询应继续使用参数绑定，不把用户输入拼接进 SQL。认证使用服务端内存 Session；密码不写入日志或响应。
+## 业务数据库测试
 
-目录联调数据位于 `database/fixtures/catalog-demo.sql`，不会随应用启动自动执行。需要验证筛选和详情时，在 `backend` 目录运行 `.\scripts\load-catalog-fixture.ps1`；脚本只加载固定的本地演示数据，不重置已有 fixture 库存。
-
-启动开发服务器前，不要把密码写进 `application.properties`、脚本或 Git。推荐使用下面的本地启动脚本：它会在当前进程中提示输入 `joylink_app` 密码，启动已打包的 JAR，并在进程结束后恢复环境变量：
+`BusinessDatabaseIntegrationTests` 使用真实 Spring 事务和 MySQL；普通单元测试不能替代它。先在独立测试实例上创建专用空库 `joylink_review_test`，不要使用业务数据库。该测试会建表并清理测试表数据，测试账户需要建表和创建触发器权限。配置：
 
 ```powershell
-.\scripts\start-backend.ps1
+$env:JOYLINK_TEST_DB_URL = 'jdbc:mysql://127.0.0.1:13317/joylink_review_test'
+$env:JOYLINK_TEST_DB_USERNAME = '测试实例账户'
+# 有密码的测试实例还需设置 JOYLINK_TEST_DB_PASSWORD。
+.\mvnw.cmd "-Dtest=BusinessDatabaseIntegrationTests" test
 ```
 
-如果提示找不到 JAR，先在 `backend` 目录执行一次打包：
+仅当 URL 明确以 `/joylink_review_test` 结尾时运行；未配置时会跳过，不能记为通过。测试包括失败支付恢复、扣库存后异常回滚、订单归属、禁用账户、分页，以及两类各重复 10 次的并发支付。2026-10-12 使用临时 MySQL 8.0.46 实例完成实际验证，未连接原有业务库。
 
-```powershell
-.\mvnw.cmd -DskipTests package
-```
-
-在 Windows 中文项目路径下，`spring-boot:run` 的派生进程有时会把 classpath 中的中文目录转换成问号，进而报 `ClassNotFoundException`。使用可执行 JAR 可以绕过这个路径兼容性问题；这不是数据库密码错误。
-
-默认端口为 `8080`。如需覆盖地址或用户名，可分别设置 `JOYLINK_DB_URL`、`JOYLINK_DB_USERNAME`；生产环境可将 `JOYLINK_SESSION_COOKIE_SECURE` 设为 `true`。当前尚未实现健康检查、邮件和管理员 API；这些将在后续独立提交中实现。
+接口契约见 `docs/catalog-api.md`、`docs/auth-api.md`、`docs/address-api.md`、`docs/cart-api.md`、`docs/order-api.md` 和 `docs/payment-api.md`。会话由 Servlet 容器维护，业务接口通过共同的 CurrentUser 服务重新检查账号有效性。生产环境应通过 HTTPS 并设置 `JOYLINK_SESSION_COOKIE_SECURE=true`。

@@ -19,7 +19,7 @@ import {
   setDefaultAddress,
   updateAddress,
 } from './api/address'
-import { OrderApiError, createOrder, fetchOrders } from './api/order'
+import { OrderApiError, createOrder, fetchOrders, fetchOrder } from './api/order'
 import { PaymentApiError, payOrder } from './api/payment'
 
 const DEFAULT_PAGE_SIZE = 12
@@ -75,7 +75,10 @@ const ordersError = ref('')
 const orderNotice = ref('')
 const orderAction = ref('')
 const paymentAction = ref('')
-const paymentRequests = reactive({})
+const orderPage = ref(1)
+const orderTotal = ref(0)
+const orderDetails = reactive({})
+const orderDetailLoading = ref(null)
 
 let listController
 let detailController
@@ -609,7 +612,7 @@ function paymentErrorMessage(error) {
       return '库存不足，订单仍为待支付；补充库存后可以再次尝试。'
     }
     if (error.code === 'PAYMENT_REQUEST_CONFLICT') {
-      return '该订单已有不同的支付尝试，请刷新订单后重试。'
+      return '支付请求发生冲突，请重新点击模拟支付以获取当前请求号。'
     }
     if (error.code === 'PAYMENT_ORDER_STATE_CONFLICT') {
       return '订单状态已经变化，请刷新订单列表。'
@@ -625,19 +628,6 @@ function paymentErrorMessage(error) {
   return error?.message || '模拟支付暂时无法完成，请稍后重试。'
 }
 
-function requestNoForOrder(order) {
-  const key = String(order?.id || '')
-  if (!key) {
-    return ''
-  }
-  if (!paymentRequests[key]) {
-    const randomPart = globalThis.crypto?.randomUUID?.()
-      || `${Date.now()}-${Math.random().toString(16).slice(2)}`
-    paymentRequests[key] = `joylink-${randomPart}`.slice(0, 64)
-  }
-  return paymentRequests[key]
-}
-
 async function payPendingOrder(order) {
   if (!currentUser.value || !order?.id || order.status !== 'PENDING_PAYMENT') {
     return
@@ -648,8 +638,7 @@ async function payPendingOrder(order) {
   paymentController = new AbortController()
   paymentAction.value = `pay:${order.id}`
   try {
-    const requestNo = requestNoForOrder(order)
-    const result = await payOrder(order.id, requestNo, paymentController.signal)
+    const result = await payOrder(order.id, paymentController.signal)
     orderNotice.value = result?.orderNo
       ? `订单 ${result.orderNo} 支付成功，已进入待发货。`
       : '模拟支付成功，订单已进入待发货。'
@@ -657,7 +646,6 @@ async function payPendingOrder(order) {
   } catch (error) {
     if (error.name !== 'AbortError') {
       ordersError.value = paymentErrorMessage(error)
-      // 保留当前订单的请求号，库存补充后可用同一请求号重试。
       await loadOrders({ silent: true })
     }
   } finally {
@@ -665,7 +653,7 @@ async function payPendingOrder(order) {
   }
 }
 
-async function loadOrders({ silent = false } = {}) {
+async function loadOrders({ silent = false, page = orderPage.value } = {}) {
   if (!currentUser.value) {
     orders.value = []
     ordersError.value = ''
@@ -683,8 +671,11 @@ async function loadOrders({ silent = false } = {}) {
   }
 
   try {
-    const result = await fetchOrders(orderController.signal)
-    orders.value = Array.isArray(result) ? result : []
+    const result = await fetchOrders(page, 10, orderController.signal)
+    orders.value = result.items
+    orderPage.value = result.page
+    orderTotal.value = result.total
+    Object.keys(orderDetails).forEach((key) => delete orderDetails[key])
   } catch (error) {
     if (error.name !== 'AbortError') {
       orders.value = []
@@ -698,6 +689,23 @@ async function loadOrders({ silent = false } = {}) {
 function clearOrderMessages() {
   ordersError.value = ''
   orderNotice.value = ''
+}
+
+async function toggleOrderDetails(order) {
+  if (orderDetails[order.id]) {
+    delete orderDetails[order.id]
+    return
+  }
+  const userId = currentUser.value?.id
+  orderDetailLoading.value = order.id
+  try {
+    const detail = await fetchOrder(order.id)
+    if (currentUser.value?.id === userId) orderDetails[order.id] = detail
+  } catch (error) {
+    ordersError.value = orderErrorMessage(error)
+  } finally {
+    orderDetailLoading.value = null
+  }
 }
 
 async function createPendingOrder() {
@@ -723,7 +731,7 @@ async function createPendingOrder() {
     orderNotice.value = result?.orderNo
       ? `订单 ${result.orderNo} 已创建，当前状态为待支付。`
       : '待支付订单已创建。'
-    await Promise.all([loadCart({ silent: true }), loadOrders({ silent: true })])
+    await Promise.all([loadCart({ silent: true }), loadOrders({ silent: true, page: 1 })])
   } catch (error) {
     if (error.name !== 'AbortError') {
       ordersError.value = orderErrorMessage(error)
@@ -961,7 +969,9 @@ async function logoutCurrentUser() {
     ordersError.value = ''
     orderAction.value = ''
     paymentAction.value = ''
-    Object.keys(paymentRequests).forEach((key) => delete paymentRequests[key])
+    orderPage.value = 1
+    orderTotal.value = 0
+    Object.keys(orderDetails).forEach((key) => delete orderDetails[key])
     clearCartMessages()
     clearAddressMessages()
     clearOrderMessages()
@@ -1414,10 +1424,15 @@ onMounted(() => {
             </span>
           </div>
           <div class="order-card-body">
-            <p><span>条目</span>{{ orderItemsLabel(order) }}</p>
             <p><span>租期</span>{{ order.rentalDays || '—' }} 天</p>
             <p><span>应付</span><strong>{{ formatMoney(order.payableAmount) }}</strong></p>
-            <p class="order-address-snapshot"><span>地址</span>{{ orderAddressLabel(order.shippingAddress) }}</p>
+            <button class="secondary-button" type="button" :disabled="orderDetailLoading !== null" @click="toggleOrderDetails(order)">
+              {{ orderDetailLoading === order.id ? '读取中…' : orderDetails[order.id] ? '收起详情' : '查看详情' }}
+            </button>
+            <template v-if="orderDetails[order.id]">
+              <p><span>条目</span>{{ orderItemsLabel(orderDetails[order.id]) }}</p>
+              <p class="order-address-snapshot"><span>地址</span>{{ orderAddressLabel(orderDetails[order.id].shippingAddress) }}</p>
+            </template>
           </div>
           <div v-if="order.status === 'PENDING_PAYMENT'" class="order-card-actions">
             <button
@@ -1435,6 +1450,11 @@ onMounted(() => {
       <div v-else class="orders-empty">
         <p class="state-title">还没有订单</p>
         <p>确认下单后，待支付订单会显示在这里。</p>
+      </div>
+      <div v-if="currentUser && orderTotal > 0" class="order-card-actions">
+        <button class="secondary-button" type="button" :disabled="ordersLoading || orderPage <= 1" @click="loadOrders({ page: orderPage - 1 })">上一页</button>
+        <span>第 {{ orderPage }} / {{ Math.ceil(orderTotal / 10) }} 页，共 {{ orderTotal }} 笔</span>
+        <button class="secondary-button" type="button" :disabled="ordersLoading || orderPage * 10 >= orderTotal" @click="loadOrders({ page: orderPage + 1 })">下一页</button>
       </div>
     </section>
 

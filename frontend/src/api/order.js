@@ -59,8 +59,8 @@ export function createOrder(addressId, signal) {
   })
 }
 
-export function fetchOrders(signal) {
-  return requestJson('/api/orders', { signal })
+export function fetchOrders(page = 1, size = 10, signal) {
+  return requestJson(`/api/orders?page=${page}&size=${size}`, { signal })
 }
 
 export function fetchOrder(orderId, signal) {

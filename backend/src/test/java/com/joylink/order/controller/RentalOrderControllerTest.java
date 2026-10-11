@@ -22,8 +22,30 @@ import com.joylink.order.dto.OrderResponse;
 import com.joylink.order.exception.EmptyCartException;
 import com.joylink.order.service.RentalOrderService;
 
+@org.springframework.context.annotation.Import(com.joylink.auth.service.CurrentUser.class)
 @WebMvcTest({RentalOrderController.class, RentalOrderExceptionHandler.class})
 class RentalOrderControllerTest {
+
+    @MockitoBean
+    private com.joylink.auth.service.AuthService authService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void activeAccount() {
+        when(authService.findActiveUser(7L)).thenReturn(java.util.Optional.of(
+                new com.joylink.auth.dto.AuthUserResponse(7L, "alice@example.com", "Alice", "CUSTOMER")));
+    }
+
+    @Test
+    void disabledAccountInvalidatesExistingSession() throws Exception {
+        when(authService.findActiveUser(7L)).thenReturn(java.util.Optional.empty());
+        var session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/orders").session(session))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        org.assertj.core.api.Assertions.assertThat(session.isInvalid()).isTrue();
+        org.mockito.Mockito.verifyNoInteractions(service);
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -76,19 +98,21 @@ class RentalOrderControllerTest {
 
     @Test
     void listAndDetailUseSessionUser() throws Exception {
-        when(service.list(7L)).thenReturn(List.of(response()));
+        when(service.list(7L, 1, 10)).thenReturn(new com.joylink.order.dto.OrderPage(List.of(
+                new com.joylink.order.dto.OrderSummary(900L, "JLTEST001", "PENDING_PAYMENT", 3,
+                        new BigDecimal("116.00"), null)), 1, 1, 10));
         when(service.getById(7L, 900L)).thenReturn(response());
 
         mockMvc.perform(get("/api/orders")
                         .sessionAttr(AuthController.SESSION_USER_ID, 7L))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(900));
+                .andExpect(jsonPath("$.items[0].id").value(900));
         mockMvc.perform(get("/api/orders/900")
                         .sessionAttr(AuthController.SESSION_USER_ID, 7L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orderNo").value("JLTEST001"));
 
-        verify(service).list(7L);
+        verify(service).list(7L, 1, 10);
         verify(service).getById(7L, 900L);
     }
 

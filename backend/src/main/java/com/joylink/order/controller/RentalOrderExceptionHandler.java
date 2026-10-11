@@ -26,7 +26,8 @@ public class RentalOrderExceptionHandler {
     }
 
     @ExceptionHandler({InvalidOrderRequestException.class, MethodArgumentNotValidException.class,
-            HttpMessageNotReadableException.class})
+            HttpMessageNotReadableException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
     public ResponseEntity<OrderError> invalidRequest() {
         return ResponseEntity.badRequest()
                 .body(new OrderError("INVALID_ORDER_REQUEST", "订单请求参数不符合要求"));

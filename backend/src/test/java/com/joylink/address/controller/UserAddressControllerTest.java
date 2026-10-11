@@ -23,9 +23,31 @@ import com.joylink.address.exception.AddressNotFoundException;
 import com.joylink.address.service.UserAddressService;
 import com.joylink.auth.controller.AuthController;
 
+@org.springframework.context.annotation.Import(com.joylink.auth.service.CurrentUser.class)
 @WebMvcTest({UserAddressController.class, UserAddressExceptionHandler.class})
 // AI 辅助：地址会话隔离、请求校验和状态码测试经 Codex 协助整理。
 class UserAddressControllerTest {
+
+    @MockitoBean
+    private com.joylink.auth.service.AuthService authService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void activeAccount() {
+        when(authService.findActiveUser(7L)).thenReturn(java.util.Optional.of(
+                new com.joylink.auth.dto.AuthUserResponse(7L, "alice@example.com", "Alice", "CUSTOMER")));
+    }
+
+    @Test
+    void disabledAccountInvalidatesExistingSession() throws Exception {
+        when(authService.findActiveUser(7L)).thenReturn(java.util.Optional.empty());
+        var session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute(AuthController.SESSION_USER_ID, 7L);
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/addresses").session(session))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        org.assertj.core.api.Assertions.assertThat(session.isInvalid()).isTrue();
+        org.mockito.Mockito.verifyNoInteractions(service);
+    }
 
     @Autowired
     private MockMvc mockMvc;

@@ -141,6 +141,11 @@
         FROM rental_order
         WHERE user_id = #{userId}
         ORDER BY created_at DESC, id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countOrdersByUserId" resultType="long">
+        SELECT COUNT(*) FROM rental_order WHERE user_id = #{userId}
     </select>
 
     <select id="findOrderByIdAndUserId" resultMap="orderMap">
