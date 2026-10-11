@@ -217,6 +217,7 @@ function formatLanguages(languages) {
 function cartErrorMessage(error) {
   if (error instanceof CartApiError) {
     if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      expireSession()
       return '请先登录后使用租赁车。'
     }
     if (error.code === 'GAME_NOT_RENTABLE') {
@@ -370,6 +371,7 @@ function createEmptyAddressForm() {
 function addressErrorMessage(error) {
   if (error instanceof AddressApiError) {
     if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      expireSession()
       return '请先登录后管理收货地址。'
     }
     if (error.code === 'INVALID_ADDRESS_REQUEST' || error.status === 400) {
@@ -581,6 +583,7 @@ async function removeAddress(address) {
 function orderErrorMessage(error) {
   if (error instanceof OrderApiError) {
     if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      expireSession()
       return '请先登录后查看订单。'
     }
     if (error.code === 'INVALID_ORDER_REQUEST' || error.status === 400) {
@@ -606,6 +609,7 @@ function orderErrorMessage(error) {
 function paymentErrorMessage(error) {
   if (error instanceof PaymentApiError) {
     if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
+      expireSession()
       return '登录状态已失效，请重新登录后支付。'
     }
     if (error.code === 'INSUFFICIENT_STOCK') {
@@ -934,7 +938,9 @@ async function submitAuth() {
       await loadOrders({ silent: true })
       authForm.password = ''
       authForm.confirmPassword = ''
-      authSuccess.value = `登录成功，欢迎回来，${currentUser.value.nickname}。`
+      if (currentUser.value) {
+        authSuccess.value = `登录成功，欢迎回来，${currentUser.value.nickname}。`
+      }
     }
   } catch (error) {
     if (error.name !== 'AbortError') {
@@ -945,40 +951,50 @@ async function submitAuth() {
   }
 }
 
+function clearAuthenticatedState() {
+  cartController?.abort()
+  cartController = undefined
+  addressController?.abort()
+  addressController = undefined
+  orderController?.abort()
+  orderController = undefined
+  orderCreateController?.abort()
+  orderCreateController = undefined
+  paymentController?.abort()
+  paymentController = undefined
+  currentUser.value = null
+  cart.value = null
+  addresses.value = []
+  selectedAddressId.value = ''
+  orders.value = []
+  ordersError.value = ''
+  orderAction.value = ''
+  paymentAction.value = ''
+  orderPage.value = 1
+  orderTotal.value = 0
+  Object.keys(orderDetails).forEach((key) => delete orderDetails[key])
+  clearCartMessages()
+  clearAddressMessages()
+  clearOrderMessages()
+  closeAddressForm()
+  authMode.value = 'login'
+  authForm.password = ''
+  authForm.confirmPassword = ''
+}
+
+function expireSession() {
+  clearAuthenticatedState()
+  authSuccess.value = ''
+  authError.value = '登录状态已失效，请重新登录。'
+}
+
 async function logoutCurrentUser() {
   authError.value = ''
   authSuccess.value = ''
   authLoading.value = true
   try {
     await logout()
-    cartController?.abort()
-    cartController = undefined
-    addressController?.abort()
-    addressController = undefined
-    orderController?.abort()
-    orderController = undefined
-    orderCreateController?.abort()
-    orderCreateController = undefined
-    paymentController?.abort()
-    paymentController = undefined
-    currentUser.value = null
-    cart.value = null
-    addresses.value = []
-    selectedAddressId.value = ''
-    orders.value = []
-    ordersError.value = ''
-    orderAction.value = ''
-    paymentAction.value = ''
-    orderPage.value = 1
-    orderTotal.value = 0
-    Object.keys(orderDetails).forEach((key) => delete orderDetails[key])
-    clearCartMessages()
-    clearAddressMessages()
-    clearOrderMessages()
-    closeAddressForm()
-    authMode.value = 'login'
-    authForm.password = ''
-    authForm.confirmPassword = ''
+    clearAuthenticatedState()
     authSuccess.value = '已退出登录。'
   } catch (error) {
     authError.value = authErrorMessage(error)
