@@ -1,6 +1,7 @@
 <!-- AI 辅助：本页交互骨架经 Codex 协助整理，目录与认证契约和业务范围由项目使用者确认。 -->
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { allowedView, viewFromHash } from './api/navigation'
 
 import { fetchGameById, fetchGames } from './api/catalog'
 import { AuthApiError, fetchCurrentUser, login, logout, register } from './api/auth'
@@ -53,6 +54,21 @@ const authForm = reactive({
 })
 const currentUser = ref(null)
 const authChecking = ref(true)
+const activeView = ref(viewFromHash(window.location.hash))
+const viewTitles = { catalog: '卡带库', cart: '我的租赁车', orders: '我的订单', account: '账户与地址', admin: '管理后台' }
+function navigate(view) {
+  window.location.hash = `/${allowedView(view, currentUser.value, authChecking.value)}`
+}
+function syncView() {
+  activeView.value = allowedView(viewFromHash(window.location.hash), currentUser.value, authChecking.value)
+  closeDetail()
+  window.scrollTo({ top: 0 })
+}
+watch([currentUser, authChecking], () => {
+  const requested = viewFromHash(window.location.hash)
+  const permitted = allowedView(requested, currentUser.value, authChecking.value)
+  if (permitted !== requested) navigate(permitted)
+})
 const authLoading = ref(false)
 const authError = ref('')
 const authSuccess = ref('')
@@ -301,6 +317,8 @@ async function addToCart(game) {
   clearCartMessages()
   if (!currentUser.value) {
     cartNotice.value = '请先登录后加入租赁车。'
+    closeDetail()
+    navigate('account')
     return
   }
   if (!game?.id || cartGameIds.value.has(Number(game.id))) {
@@ -774,6 +792,7 @@ async function createPendingOrder() {
       ? `订单 ${result.orderNo} 已创建，当前状态为待支付。`
       : '待支付订单已创建。'
     await Promise.all([loadCart({ silent: true }), loadOrders({ silent: true, page: 1 })])
+    if (currentUser.value) navigate('orders')
   } catch (error) {
     if (error.name !== 'AbortError') {
       ordersError.value = orderErrorMessage(error)
@@ -1028,6 +1047,7 @@ function expireSession() {
   clearAuthenticatedState()
   authSuccess.value = ''
   authError.value = '登录状态已失效，请重新登录。'
+  navigate('account')
 }
 
 async function logoutCurrentUser() {
@@ -1046,23 +1066,62 @@ async function logoutCurrentUser() {
 }
 
 onMounted(() => {
+  window.addEventListener('hashchange', syncView)
   loadGames()
   refreshCurrentUser()
 })
+onUnmounted(() => window.removeEventListener('hashchange', syncView))
 </script>
 
 <template>
-  <main class="catalog-shell">
-    <header class="catalog-header">
-      <div>
-        <p class="brand">JoyLink</p>
-        <h1 id="page-title">Switch 卡带目录</h1>
-        <p class="subtitle">先找到想玩的，再决定是否租回家。</p>
+  <div class="joylink-site">
+    <a class="skip-link" href="#main-content" @click.prevent="$refs.mainContent.focus()">跳到主要内容</a>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="site-logo" href="#/catalog" aria-label="JoyLink 首页"><span class="logo-mark" aria-hidden="true">J<span>•</span></span>JoyLink<span class="logo-caption">卡带租赁</span></a>
+        <nav class="site-nav" aria-label="主导航">
+          <a href="#/catalog" :aria-current="activeView === 'catalog' ? 'page' : undefined">卡带库</a>
+          <a href="#/cart" :aria-current="activeView === 'cart' ? 'page' : undefined">租赁车<span v-if="cartItemCount" class="nav-count">{{ cartItemCount }}</span></a>
+          <a href="#/orders" :aria-current="activeView === 'orders' ? 'page' : undefined">我的订单</a>
+          <a v-if="currentUser?.role === 'ADMIN'" href="#/admin" :aria-current="activeView === 'admin' ? 'page' : undefined">管理后台</a>
+        </nav>
+        <a class="account-link" href="#/account" :aria-current="activeView === 'account' ? 'page' : undefined"><span class="account-dot" aria-hidden="true"></span>{{ authChecking ? '账户' : currentUser ? currentUser.nickname : '登录 / 注册' }}</a>
       </div>
-      <span class="readonly-badge">租赁准备</span>
     </header>
+    <main id="main-content" ref="mainContent" tabindex="-1" class="catalog-shell">
+    <section v-show="activeView === 'catalog'" class="catalog-hero" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <p class="eyebrow">LESS TO BUY. MORE TO PLAY.</p>
+        <h1 id="page-title">下一段冒险，<br>不必买下。</h1>
+        <p class="hero-description">想玩的卡带，租来试试。<br>在 JoyLink，让每一次好奇都有新的开始。</p>
+        <a class="hero-cta" href="#catalog-browse" @click.prevent="$refs.catalogBrowse.scrollIntoView({ behavior: 'smooth' })">发现想玩的游戏 <span aria-hidden="true">↗</span></a>
+        <p class="hero-note">Switch 实体卡带 · 3 / 7 / 14 天灵活租期</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <span class="art-orbit"></span><span class="art-spark">✳</span>
+        <div class="art-ticket"><span>NEW ADVENTURE</span><strong>随时，开玩。</strong><span>YOUR NEXT PLAY / JOYLINK</span></div>
+        <svg class="console-art" viewBox="0 0 480 290" fill="none">
+          <rect x="24" y="66" width="432" height="186" rx="45" fill="#242b30"/>
+          <path d="M69 66H92V252H69C44 252 24 232 24 207V111C24 86 44 66 69 66Z" fill="#ef725d"/>
+          <path d="M388 66H411C436 66 456 86 456 111V207C456 232 436 252 411 252H388V66Z" fill="#c3d3bb"/>
+          <rect x="104" y="80" width="272" height="158" rx="9" fill="#ece9d9"/>
+          <circle cx="282" cy="117" r="23" fill="#efba66"/>
+          <path d="M104 211L171 128L258 226L322 164L376 221V238H104Z" fill="#8b9d86"/>
+          <path d="M104 227L218 175L296 238H104Z" fill="#485f52"/>
+          <circle cx="58" cy="117" r="16" fill="#343a3c"/><path d="M48 180H68M58 170V190" stroke="#343a3c" stroke-width="8" stroke-linecap="round"/>
+          <circle cx="422" cy="197" r="16" fill="#343a3c"/><g fill="#343a3c"><circle cx="422" cy="110" r="6"/><circle cx="422" cy="140" r="6"/><circle cx="407" cy="125" r="6"/><circle cx="437" cy="125" r="6"/></g>
+        </svg>
+        <span class="art-caption">借一份快乐，开启新世界。</span>
+      </div>
+    </section>
+    <div v-show="activeView === 'catalog'" class="rental-steps" aria-label="租赁流程"><span><b>01</b> 挑选喜欢的卡带</span><span><b>02</b> 选择租期并下单</span><span><b>03</b> 确认收货，开始畅玩</span></div>
+    <header v-if="activeView !== 'catalog'" class="page-heading"><p class="eyebrow">JOYLINK / {{ activeView.toUpperCase() }}</p><h1>{{ viewTitles[activeView] }}</h1><a href="#/catalog">← 继续挑选卡带</a></header>
+    <div v-if="!currentUser && !authChecking && ['cart', 'orders'].includes(activeView)" class="signin-prompt"><p>登录后，把想玩的卡带和租赁记录留在这里。</p><a href="#/account" class="hero-cta">登录 / 注册 →</a></div>
+    <div v-if="activeView === 'catalog' && (cartNotice || cartError)" class="site-notice" role="status"><span>{{ cartError || cartNotice }}</span><a href="#/cart">查看租赁车 →</a></div>
+    <div v-if="activeView === 'orders' && orderNotice" class="site-notice" role="status">{{ orderNotice }}</div>
+    <p v-if="activeView === 'orders' && ordersError && orderList.length" class="auth-message auth-error" role="alert">{{ ordersError }}</p>
 
-    <section class="auth-panel" aria-labelledby="auth-title">
+    <section v-show="activeView === 'account'" class="auth-panel" aria-labelledby="auth-title">
       <div class="section-heading auth-heading">
         <div>
           <p class="eyebrow">ACCOUNT</p>
@@ -1076,7 +1135,7 @@ onMounted(() => {
       <div v-else-if="currentUser" class="auth-session">
         <div>
           <p class="auth-user-name">{{ currentUser.nickname }}</p>
-          <p class="auth-user-meta">{{ currentUser.email }} · {{ currentUser.role }}</p>
+          <p class="auth-user-meta">{{ currentUser.email }} · {{ currentUser.role === 'ADMIN' ? '管理员' : '顾客' }}</p>
         </div>
         <button class="secondary-button auth-action" type="button" :disabled="authLoading" @click="logoutCurrentUser">
           {{ authLoading ? '处理中…' : '退出登录' }}
@@ -1169,10 +1228,10 @@ onMounted(() => {
       <p v-if="authSuccess" class="auth-message auth-success" role="status">{{ authSuccess }}</p>
     </section>
 
-    <AdminOrders v-if="currentUser?.role === 'ADMIN'" :key="currentUser.id"
+    <AdminOrders v-if="currentUser?.role === 'ADMIN' && activeView === 'admin'" :key="currentUser.id"
       @session-expired="expireSession" @permission-denied="refreshCurrentUser" />
 
-    <section class="cart-panel" aria-labelledby="cart-title">
+    <section v-show="activeView === 'cart'" class="cart-panel" aria-labelledby="cart-title">
       <div class="section-heading cart-heading">
         <div>
           <p class="eyebrow">RENTAL CART</p>
@@ -1252,7 +1311,7 @@ onMounted(() => {
       <p v-if="cartNotice" class="cart-message cart-success" role="status">{{ cartNotice }}</p>
     </section>
 
-    <section class="address-panel" aria-labelledby="address-title">
+    <section v-show="activeView === 'account' && currentUser" class="address-panel" aria-labelledby="address-title">
       <div class="section-heading address-heading">
         <div>
           <p class="eyebrow">SHIPPING ADDRESS</p>
@@ -1390,7 +1449,7 @@ onMounted(() => {
       <p v-if="addressNotice" class="address-message address-success" role="status">{{ addressNotice }}</p>
     </section>
 
-    <section class="order-panel" aria-labelledby="order-create-title">
+    <section v-show="activeView === 'cart' && currentUser" class="order-panel" aria-labelledby="order-create-title">
       <div class="section-heading order-heading">
         <div>
           <p class="eyebrow">CHECKOUT</p>
@@ -1416,6 +1475,7 @@ onMounted(() => {
                   {{ address.isDefault ? '（默认）' : '' }}
                 </option>
               </select>
+              <a class="inline-link" href="#/account">管理收货地址 →</a>
             </label>
 
             <div class="order-cart-preview">
@@ -1447,7 +1507,7 @@ onMounted(() => {
 
         <div v-else class="order-empty-address">
           <p class="state-title">请先添加收货地址</p>
-          <p>订单会保存下单时的地址快照，请在上方地址区新增地址后继续。</p>
+          <p>订单会保存下单时的地址快照。<a href="#/account">前往账户添加收货地址 →</a></p>
         </div>
       </template>
 
@@ -1455,11 +1515,11 @@ onMounted(() => {
       <p v-if="orderNotice" class="order-message order-success" role="status">{{ orderNotice }}</p>
     </section>
 
-    <section class="orders-panel" aria-labelledby="orders-title">
+    <section v-show="activeView === 'orders'" class="orders-panel" aria-labelledby="orders-title">
       <div class="section-heading orders-heading">
         <div>
           <p class="eyebrow">MY ORDERS</p>
-          <h2 id="orders-title">我的订单</h2>
+          <h2 id="orders-title">租赁记录</h2>
         </div>
         <p class="section-hint">订单金额和地址均为下单时快照</p>
         <button v-if="currentUser" class="secondary-button" type="button" :disabled="ordersLoading || receiptAction !== null" @click="loadOrders()">刷新订单</button>
@@ -1537,13 +1597,13 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="filter-panel" aria-labelledby="filter-title">
+    <section v-show="activeView === 'catalog'" id="catalog-browse" ref="catalogBrowse" class="filter-panel" aria-labelledby="filter-title">
       <div class="section-heading">
         <div>
           <p class="eyebrow">CATALOG</p>
-          <h2 id="filter-title">查找卡带</h2>
+          <h2 id="filter-title">找到你的下一款游戏</h2>
         </div>
-        <p class="section-hint">当前只读取公开、在架的游戏目录</p>
+        <p class="section-hint">按喜好挑选，按自己的节奏玩。</p>
       </div>
 
       <form class="filter-form" @submit.prevent="applyFilters">
@@ -1557,7 +1617,7 @@ onMounted(() => {
           />
         </label>
 
-        <label>
+        <details class="advanced-filters"><summary>更多筛选</summary><div class="advanced-fields"><label>
           <span>分类 ID</span>
           <input v-model="filters.categoryId" type="number" min="1" inputmode="numeric" placeholder="可选" />
         </label>
@@ -1571,6 +1631,7 @@ onMounted(() => {
           <span>支持人数</span>
           <input v-model="filters.players" type="number" min="1" inputmode="numeric" placeholder="可选" />
         </label>
+        </div></details>
 
         <label class="checkbox-field">
           <input v-model="filters.availableOnly" type="checkbox" />
@@ -1588,11 +1649,10 @@ onMounted(() => {
       </form>
     </section>
 
-    <section class="results-section" aria-live="polite" aria-labelledby="results-title">
+    <section v-show="activeView === 'catalog'" class="results-section" aria-live="polite" aria-labelledby="results-title">
       <div class="results-heading">
         <div>
-          <p class="eyebrow">RESULTS</p>
-          <h2 id="results-title">可浏览卡带</h2>
+          <h2 id="results-title">{{ hasActiveFilters ? '筛选结果' : '在架卡带' }}</h2>
         </div>
         <p v-if="!loading && !errorMessage" class="result-count">共 {{ total }} 条</p>
       </div>
@@ -1697,9 +1757,13 @@ onMounted(() => {
             >
               {{ cartButtonLabel(selectedGame) }}
             </button>
+            <p v-if="cartError || cartNotice" class="auth-message" role="status">{{ cartError || cartNotice }}</p>
+            <a v-if="isInCart(selectedGame)" class="inline-link" href="#/cart">前往租赁车 →</a>
           </div>
         </div>
       </section>
     </div>
   </main>
+  <footer class="site-footer"><a class="footer-brand" href="#/catalog">JoyLink<span>让好游戏，连接下一份快乐。</span></a><p>Switch 卡带租赁平台 · 课程项目</p><a href="#/account">账户与收货地址 ↗</a></footer>
+  </div>
 </template>
