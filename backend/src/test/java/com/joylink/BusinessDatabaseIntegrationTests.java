@@ -71,6 +71,7 @@ class BusinessDatabaseIntegrationTests {
     void fixture() {
         jdbc.execute("DROP TRIGGER IF EXISTS reject_payment_test");
         jdbc.execute("DROP TRIGGER IF EXISTS reject_shipment_email_test");
+        jdbc.execute("DROP TRIGGER IF EXISTS reject_receipt_history_test");
         for (String table : new String[]{"email_record", "operation_log", "order_status_history", "payment_record", "rental_order_item",
                 "order_shipping_address", "rental_order", "game_inventory", "game", "category", "user_account"}) {
             jdbc.update("DELETE FROM " + table);
@@ -139,6 +140,90 @@ class BusinessDatabaseIntegrationTests {
                 assertThat(number("SELECT attempt_count FROM email_record")).isEqualTo(1);
             } finally { pool.shutdownNow(); pool.awaitTermination(10,TimeUnit.SECONDS); }
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {3, 7, 14})
+    void receiptStartsSavedRentalPeriodAndRetryKeepsOriginalTimes(int days) {
+        jdbc.update("UPDATE rental_order SET rental_days=? WHERE id=101", days);
+        prepareShipment();
+        shipments.ship(8,101,"Demo","101");
+        var before = jdbc.queryForObject("SELECT CURRENT_TIMESTAMP(3)", java.time.LocalDateTime.class);
+        var received = orders.confirmReceipt(7,101);
+        var after = jdbc.queryForObject("SELECT CURRENT_TIMESTAMP(3)", java.time.LocalDateTime.class);
+        assertThat(received.status()).isEqualTo("RENTING");
+        assertThat(received.receivedAt()).isBetween(before, after);
+        assertThat(received.returnDueAt()).isEqualTo(received.receivedAt().plusDays(days));
+        int version = number("SELECT version FROM rental_order WHERE id=101");
+        assertThat(orders.confirmReceipt(7,101)).isEqualTo(received);
+        assertThat(orders.getById(7,101)).isEqualTo(received);
+        assertThat(shipments.get(101).returnDueAt()).isEqualTo(received.returnDueAt());
+        assertThat(number("SELECT version FROM rental_order WHERE id=101")).isEqualTo(version);
+        assertThat(number("SELECT available_quantity FROM game_inventory WHERE game_id=1")).isZero();
+        assertThat(number("SELECT COUNT(*) FROM order_status_history WHERE to_status='RENTING' AND operator_user_id=7 AND operator_type='CUSTOMER'")).isEqualTo(1);
+        assertThat(number("SELECT COUNT(*) FROM email_record")).isEqualTo(1);
+    }
+
+    @Test
+    void receiptCannotSkipShipmentOrReopenClosedOrder() {
+        for (String state : new String[]{"PENDING_PAYMENT","PENDING_SHIPMENT","RETURN_REQUESTED","COMPLETED","CANCELLED"}) {
+            jdbc.update("UPDATE rental_order SET status=? WHERE id=101",state);
+            assertThatThrownBy(() -> orders.confirmReceipt(7,101))
+                    .isInstanceOf(com.joylink.order.exception.ReceiptStateException.class);
+            assertThat(number("SELECT COUNT(*) FROM rental_order WHERE received_at IS NOT NULL")).isZero();
+        }
+        assertThat(number("SELECT COUNT(*) FROM order_status_history")).isZero();
+    }
+
+    @Test
+    void receiptChecksOwnershipAndActiveSessionAgainstRealDatabase() throws Exception {
+        prepareShipment();
+        shipments.ship(8,101,"Demo","101");
+        assertThatThrownBy(() -> orders.confirmReceipt(8,101)).isInstanceOf(com.joylink.order.exception.OrderNotFoundException.class);
+        assertThatThrownBy(() -> orders.confirmReceipt(7,999)).isInstanceOf(com.joylink.order.exception.OrderNotFoundException.class);
+        jdbc.update("UPDATE user_account SET status='DISABLED' WHERE id=7");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/orders/101/receipt")
+                .sessionAttr(com.joylink.auth.controller.AuthController.SESSION_USER_ID,7L))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        assertThat(number("SELECT COUNT(*) FROM rental_order WHERE status='SHIPPED' AND received_at IS NULL")).isEqualTo(1);
+    }
+
+    @Test
+    void receiptHistoryFailureRollsBackStatusDatesAndVersion() {
+        prepareShipment();
+        shipments.ship(8,101,"Demo","101");
+        int version = number("SELECT version FROM rental_order WHERE id=101");
+        jdbc.execute("CREATE TRIGGER reject_receipt_history_test BEFORE INSERT ON order_status_history FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test receipt rollback'");
+        try {
+            assertThatThrownBy(() -> orders.confirmReceipt(7,101)).isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(number("SELECT COUNT(*) FROM rental_order WHERE status='SHIPPED' AND received_at IS NULL AND return_due_at IS NULL")).isEqualTo(1);
+            assertThat(number("SELECT version FROM rental_order WHERE id=101")).isEqualTo(version);
+            assertThat(number("SELECT COUNT(*) FROM order_status_history WHERE to_status='RENTING'")).isZero();
+        } finally { jdbc.execute("DROP TRIGGER reject_receipt_history_test"); }
+    }
+
+    @RepeatedTest(5)
+    void concurrentReceiptHasOneTransitionAndOneRentalPeriod() throws Exception {
+        prepareShipment();
+        shipments.ship(8,101,"Demo","101");
+        int version = number("SELECT version FROM rental_order WHERE id=101");
+        var pool = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        Callable<com.joylink.order.dto.OrderResponse> task = () -> {
+            ready.countDown();
+            if (!start.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("start timeout");
+            return orders.confirmReceipt(7,101);
+        };
+        try {
+            var first = pool.submit(task);
+            var second = pool.submit(task);
+            assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(first.get(15,TimeUnit.SECONDS)).isEqualTo(second.get(15,TimeUnit.SECONDS));
+            assertThat(number("SELECT version FROM rental_order WHERE id=101")).isEqualTo(version+1);
+            assertThat(number("SELECT COUNT(*) FROM order_status_history WHERE to_status='RENTING'")).isEqualTo(1);
+        } finally { pool.shutdownNow(); pool.awaitTermination(10,TimeUnit.SECONDS); }
     }
 
     @Test

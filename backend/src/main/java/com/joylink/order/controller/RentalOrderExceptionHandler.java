@@ -19,6 +19,12 @@ import com.joylink.order.exception.OrderUnauthenticatedException;
 @RestControllerAdvice(assignableTypes = {RentalOrderController.class,
         com.joylink.shipment.controller.AdminOrderController.class})
 public class RentalOrderExceptionHandler {
+    @ExceptionHandler(com.joylink.order.exception.ReceiptStateException.class)
+    public ResponseEntity<OrderError> receiptConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new OrderError("RECEIPT_STATE_CONFLICT", "当前订单状态不允许确认收货"));
+    }
+
     @ExceptionHandler(com.joylink.shipment.exception.ShipmentStateException.class)
     public ResponseEntity<OrderError> shipmentConflict() {
         return ResponseEntity.status(HttpStatus.CONFLICT)

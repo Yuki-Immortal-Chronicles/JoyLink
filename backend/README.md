@@ -1,6 +1,6 @@
 # JoyLink 后端
 
-这是 JoyLink 的 Spring Boot 后端。目前使用 MyBatis、MySQL、BCrypt 和 Spring Boot Mail；已实现目录、顾客认证、地址、租赁车、订单、模拟支付、管理员发货及发货邮件发送。确认收货、归还和其余管理功能仍待完成。
+这是 JoyLink 的 Spring Boot 后端。目前使用 MyBatis、MySQL、BCrypt 和 Spring Boot Mail；已实现目录、顾客认证、地址、租赁车、订单、模拟支付、管理员发货、发货邮件和顾客确认收货。归还和其余管理功能仍待完成。
 
 ## 环境
 

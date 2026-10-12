@@ -66,3 +66,7 @@ export function fetchOrders(page = 1, size = 10, signal) {
 export function fetchOrder(orderId, signal) {
   return requestJson(`/api/orders/${encodeURIComponent(orderId)}`, { signal })
 }
+
+export function confirmOrderReceipt(orderId, signal) {
+  return requestJson(`/api/orders/${encodeURIComponent(orderId)}/receipt`, { method: 'POST', signal })
+}

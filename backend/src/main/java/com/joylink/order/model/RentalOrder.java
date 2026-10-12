@@ -20,6 +20,13 @@ public class RentalOrder {
     private String outboundCarrier;
     private String outboundTrackingNo;
     private LocalDateTime shippedAt;
+    private LocalDateTime receivedAt;
+    private LocalDateTime returnDueAt;
+
+    public LocalDateTime getReceivedAt() { return receivedAt; }
+    public void setReceivedAt(LocalDateTime receivedAt) { this.receivedAt = receivedAt; }
+    public LocalDateTime getReturnDueAt() { return returnDueAt; }
+    public void setReturnDueAt(LocalDateTime returnDueAt) { this.returnDueAt = returnDueAt; }
 
     public String getOutboundCarrier() { return outboundCarrier; }
     public void setOutboundCarrier(String outboundCarrier) { this.outboundCarrier = outboundCarrier; }

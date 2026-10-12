@@ -116,9 +116,45 @@ class RentalOrderControllerTest {
         verify(service).getById(7L, 900L);
     }
 
+    @Test
+    void receiptUsesSessionIdentityAndIgnoresClientClock() throws Exception {
+        when(service.confirmReceipt(7L, 900L)).thenReturn(response());
+        mockMvc.perform(post("/api/orders/900/receipt").sessionAttr(AuthController.SESSION_USER_ID, 7L)
+                        .contentType("application/json").content("{\"userId\":99,\"rentalDays\":999,\"receivedAt\":\"2099-01-01\"}"))
+                .andExpect(status().isOk());
+        verify(service).confirmReceipt(7L, 900L);
+    }
+
+    @Test
+    void receiptRejectsGuestAndDisabledSession() throws Exception {
+        mockMvc.perform(post("/api/orders/900/receipt")).andExpect(status().isUnauthorized());
+        when(authService.findActiveUser(7L)).thenReturn(java.util.Optional.empty());
+        mockMvc.perform(post("/api/orders/900/receipt").sessionAttr(AuthController.SESSION_USER_ID, 7L))
+                .andExpect(status().isUnauthorized());
+        org.mockito.Mockito.verifyNoInteractions(service);
+    }
+
+    @Test
+    void receiptMapsOwnershipAndStateErrors() throws Exception {
+        when(service.confirmReceipt(7L,900L)).thenThrow(new com.joylink.order.exception.OrderNotFoundException());
+        mockMvc.perform(post("/api/orders/900/receipt").sessionAttr(AuthController.SESSION_USER_ID, 7L))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+        org.mockito.Mockito.doThrow(new com.joylink.order.exception.ReceiptStateException())
+                .when(service).confirmReceipt(7L,900L);
+        mockMvc.perform(post("/api/orders/900/receipt").sessionAttr(AuthController.SESSION_USER_ID, 7L))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECEIPT_STATE_CONFLICT"));
+    }
+
+    @Test
+    void receiptRejectsInvalidOrderId() throws Exception {
+        mockMvc.perform(post("/api/orders/invalid/receipt").sessionAttr(AuthController.SESSION_USER_ID, 7L))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(service);
+    }
+
     private OrderResponse response() {
         return new OrderResponse(900L, "JLTEST001", "PENDING_PAYMENT", 3,
                 new BigDecimal("36.00"), new BigDecimal("80.00"), new BigDecimal("116.00"),
-                LocalDateTime.of(2026, 9, 30, 20, 0), null, List.of(), List.of(), null);
+                LocalDateTime.of(2026, 9, 30, 20, 0), null, List.of(), List.of(), null, null, null);
     }
 }

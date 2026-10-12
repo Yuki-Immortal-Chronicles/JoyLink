@@ -27,7 +27,7 @@ import com.joylink.order.model.OrderItemSnapshot;
 import com.joylink.order.model.RentalOrder;
 import com.joylink.order.model.OrderStatusHistory;
 
-/** 当前顾客的待支付订单创建及只读查询。 */
+/** 当前顾客的订单创建、查询及确认收货。 */
 @Service
 public class RentalOrderService {
 
@@ -132,6 +132,22 @@ public class RentalOrderService {
                 mapper.findOrderStatusHistory(orderId));
     }
 
+    @Transactional
+    public OrderResponse confirmReceipt(long userId, long orderId) {
+        requirePositiveUserId(userId);
+        RentalOrder order = mapper.lockOwnedOrder(orderId, userId);
+        if (order == null) throw new OrderNotFoundException();
+        // 重复确认只读取原有租期；不修改时间、库存或历史。
+        if ("RENTING".equals(order.getStatus())) return getById(userId, orderId);
+        if (!"SHIPPED".equals(order.getStatus())) {
+            throw new com.joylink.order.exception.ReceiptStateException();
+        }
+        if (mapper.confirmReceipt(orderId, userId) != 1 || mapper.insertReceiptHistory(orderId, userId) != 1) {
+            throw new IllegalStateException("Receipt transaction write count mismatch");
+        }
+        return getById(userId, orderId);
+    }
+
     private OrderItemSnapshot snapshot(OrderCreationItemRow row, int rentalDays) {
         if (row == null || row.getGameId() == null
                 || !"ON_SHELF".equals(row.getShelfStatus())
@@ -200,7 +216,8 @@ public class RentalOrderService {
                 money(order.getPayableAmount()), order.getCreatedAt(), addressResponse,
                 itemResponses, historyResponses, order.getShippedAt() == null ? null :
                     new com.joylink.order.dto.ShipmentResponse(order.getOutboundCarrier(),
-                            order.getOutboundTrackingNo(), order.getShippedAt()));
+                            order.getOutboundTrackingNo(), order.getShippedAt()),
+                order.getReceivedAt(), order.getReturnDueAt());
     }
 
     private void requirePositiveUserId(long userId) {

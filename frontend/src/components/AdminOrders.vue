@@ -176,6 +176,7 @@ onBeforeUnmount(() => { disposed = true; controller?.abort() })
         <h3>{{ selected.orderNo }}</h3>
         <p><strong>{{ statuses[selected.status] || selected.status }}</strong> · 应付 {{ money(selected.payableAmount) }}</p>
         <p>{{ addressText(selected.shippingAddress) }}</p>
+        <p v-if="selected.receivedAt">确认收货：{{ date(selected.receivedAt) }} · 归还截止：{{ date(selected.returnDueAt) }}</p>
         <ul><li v-for="item in selected.items" :key="item.gameId">{{ item.gameName }} · 租金 {{ money(item.rentSubtotal) }}</li></ul>
         <button class="secondary-button" :disabled="busy" @click="openOrder(selected.id)">刷新详情</button>
         <form v-if="selected.status === 'PENDING_SHIPMENT'" class="admin-shipment-form" @submit.prevent="ship">

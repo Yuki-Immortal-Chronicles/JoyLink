@@ -19,7 +19,7 @@ import {
   setDefaultAddress,
   updateAddress,
 } from './api/address'
-import { OrderApiError, createOrder, fetchOrders, fetchOrder } from './api/order'
+import { OrderApiError, createOrder, fetchOrders, fetchOrder, confirmOrderReceipt } from './api/order'
 import { PaymentApiError, payOrder } from './api/payment'
 import AdminOrders from './components/AdminOrders.vue'
 
@@ -80,6 +80,9 @@ const orderPage = ref(1)
 const orderTotal = ref(0)
 const orderDetails = reactive({})
 const orderDetailLoading = ref(null)
+const receiptConfirmId = ref(null)
+const receiptAction = ref(null)
+let receiptController
 
 let listController
 let detailController
@@ -583,6 +586,9 @@ async function removeAddress(address) {
 
 function orderErrorMessage(error) {
   if (error instanceof OrderApiError) {
+    if (error.code === 'RECEIPT_STATE_CONFLICT') {
+      return '订单状态已变化，当前不能确认收货，请刷新订单核对。'
+    }
     if (error.code === 'AUTHENTICATION_REQUIRED' || error.status === 401) {
       expireSession()
       return '请先登录后查看订单。'
@@ -633,6 +639,36 @@ function paymentErrorMessage(error) {
   return error?.message || '模拟支付暂时无法完成，请稍后重试。'
 }
 
+async function receiveOrder(order) {
+  if (!currentUser.value || receiptAction.value !== null || orderDetailLoading.value !== null || order.status !== 'SHIPPED' || receiptConfirmId.value !== order.id) return
+  const userId = currentUser.value.id
+  const request = new AbortController()
+  receiptController = request
+  receiptAction.value = order.id
+  clearOrderMessages()
+  try {
+    const result = await confirmOrderReceipt(order.id, request.signal)
+    if (request.signal.aborted || currentUser.value?.id !== userId) return
+    const row = orders.value.find((item) => item.id === order.id)
+    if (row) {
+      row.status = result.status
+      orderDetails[order.id] = result
+    }
+    receiptConfirmId.value = null
+    orderNotice.value = `订单 ${result.orderNo} 已确认收货，租期已开始。请于 ${formatOrderDate(result.returnDueAt)} 前归还。`
+  } catch (error) {
+    if (!request.signal.aborted && currentUser.value?.id === userId) {
+      ordersError.value = error instanceof OrderApiError ? orderErrorMessage(error)
+        : '确认结果尚未核实，请刷新订单查看；重复确认不会重置租期。'
+    }
+  } finally {
+    if (receiptController === request) {
+      receiptAction.value = null
+      receiptController = undefined
+    }
+  }
+}
+
 async function payPendingOrder(order) {
   if (!currentUser.value || !order?.id || order.status !== 'PENDING_PAYMENT') {
     return
@@ -659,6 +695,7 @@ async function payPendingOrder(order) {
 }
 
 async function loadOrders({ silent = false, page = orderPage.value } = {}) {
+  receiptConfirmId.value = null
   if (!currentUser.value) {
     orders.value = []
     ordersError.value = ''
@@ -953,6 +990,10 @@ async function submitAuth() {
 }
 
 function clearAuthenticatedState() {
+  receiptController?.abort()
+  receiptController = undefined
+  receiptAction.value = null
+  receiptConfirmId.value = null
   cartController?.abort()
   cartController = undefined
   addressController?.abort()
@@ -1421,6 +1462,7 @@ onMounted(() => {
           <h2 id="orders-title">我的订单</h2>
         </div>
         <p class="section-hint">订单金额和地址均为下单时快照</p>
+        <button v-if="currentUser" class="secondary-button" type="button" :disabled="ordersLoading || receiptAction !== null" @click="loadOrders()">刷新订单</button>
       </div>
 
       <div v-if="!currentUser" class="orders-guest">
@@ -1446,7 +1488,7 @@ onMounted(() => {
           <div class="order-card-body">
             <p><span>租期</span>{{ order.rentalDays || '—' }} 天</p>
             <p><span>应付</span><strong>{{ formatMoney(order.payableAmount) }}</strong></p>
-            <button class="secondary-button" type="button" :disabled="orderDetailLoading !== null" @click="toggleOrderDetails(order)">
+            <button class="secondary-button" type="button" :disabled="orderDetailLoading !== null || receiptAction !== null" @click="toggleOrderDetails(order)">
               {{ orderDetailLoading === order.id ? '读取中…' : orderDetails[order.id] ? '收起详情' : '查看详情' }}
             </button>
             <template v-if="orderDetails[order.id]">
@@ -1457,7 +1499,19 @@ onMounted(() => {
                 <p><span>物流单号</span>{{ orderDetails[order.id].shipment.trackingNo }}</p>
                 <p><span>发货时间</span>{{ formatOrderDate(orderDetails[order.id].shipment.shippedAt) }}</p>
               </template>
+              <template v-if="orderDetails[order.id].receivedAt">
+                <p><span>确认收货</span>{{ formatOrderDate(orderDetails[order.id].receivedAt) }}</p>
+                <p><span>归还截止</span>{{ formatOrderDate(orderDetails[order.id].returnDueAt) }}</p>
+              </template>
             </template>
+          </div>
+          <div v-if="order.status === 'SHIPPED'" class="order-card-actions">
+            <template v-if="receiptConfirmId === order.id">
+              <span>请确认已收到卡带。提交后开始计算 {{ order.rentalDays }} 天租期。</span>
+              <button class="primary-button" type="button" :disabled="receiptAction !== null || orderDetailLoading !== null" @click="receiveOrder(order)">{{ receiptAction === order.id ? '确认中…' : '已收到，开始租期' }}</button>
+              <button class="secondary-button" type="button" :disabled="receiptAction !== null" @click="receiptConfirmId = null">取消</button>
+            </template>
+            <button v-else class="primary-button" type="button" :disabled="receiptAction !== null || orderDetailLoading !== null" @click="receiptConfirmId = order.id">确认收货</button>
           </div>
           <div v-if="order.status === 'PENDING_PAYMENT'" class="order-card-actions">
             <button
@@ -1477,9 +1531,9 @@ onMounted(() => {
         <p>确认下单后，待支付订单会显示在这里。</p>
       </div>
       <div v-if="currentUser && orderTotal > 0" class="order-card-actions">
-        <button class="secondary-button" type="button" :disabled="ordersLoading || orderPage <= 1" @click="loadOrders({ page: orderPage - 1 })">上一页</button>
+        <button class="secondary-button" type="button" :disabled="ordersLoading || receiptAction !== null || orderPage <= 1" @click="loadOrders({ page: orderPage - 1 })">上一页</button>
         <span>第 {{ orderPage }} / {{ Math.ceil(orderTotal / 10) }} 页，共 {{ orderTotal }} 笔</span>
-        <button class="secondary-button" type="button" :disabled="ordersLoading || orderPage * 10 >= orderTotal" @click="loadOrders({ page: orderPage + 1 })">下一页</button>
+        <button class="secondary-button" type="button" :disabled="ordersLoading || receiptAction !== null || orderPage * 10 >= orderTotal" @click="loadOrders({ page: orderPage + 1 })">下一页</button>
       </div>
     </section>
 

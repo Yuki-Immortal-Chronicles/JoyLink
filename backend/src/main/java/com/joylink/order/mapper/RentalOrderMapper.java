@@ -46,6 +46,12 @@ public interface RentalOrderMapper {
     RentalOrder findOrderByIdAndUserId(@Param("orderId") long orderId,
             @Param("userId") long userId);
 
+    RentalOrder lockOwnedOrder(@Param("orderId") long orderId, @Param("userId") long userId);
+
+    int confirmReceipt(@Param("orderId") long orderId, @Param("userId") long userId);
+
+    int insertReceiptHistory(@Param("orderId") long orderId, @Param("userId") long userId);
+
     OrderAddressRow findShippingAddressByOrderId(@Param("orderId") long orderId);
 
     List<OrderItemSnapshot> findOrderItems(@Param("orderId") long orderId);

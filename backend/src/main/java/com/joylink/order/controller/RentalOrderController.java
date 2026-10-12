@@ -46,6 +46,11 @@ public class RentalOrderController {
         return service.list(currentUser.requireId(request), page, size);
     }
 
+    @PostMapping("/{orderId}/receipt")
+    public OrderResponse confirmReceipt(@PathVariable long orderId, HttpServletRequest request) {
+        return service.confirmReceipt(currentUser.requireId(request), orderId);
+    }
+
     @GetMapping("/{orderId}")
     public OrderResponse get(@PathVariable long orderId, HttpServletRequest request) {
         return service.getById(currentUser.requireId(request), orderId);
