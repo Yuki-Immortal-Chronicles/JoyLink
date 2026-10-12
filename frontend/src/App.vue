@@ -21,6 +21,7 @@ import {
 } from './api/address'
 import { OrderApiError, createOrder, fetchOrders, fetchOrder } from './api/order'
 import { PaymentApiError, payOrder } from './api/payment'
+import AdminOrders from './components/AdminOrders.vue'
 
 const DEFAULT_PAGE_SIZE = 12
 
@@ -1127,6 +1128,9 @@ onMounted(() => {
       <p v-if="authSuccess" class="auth-message auth-success" role="status">{{ authSuccess }}</p>
     </section>
 
+    <AdminOrders v-if="currentUser?.role === 'ADMIN'" :key="currentUser.id"
+      @session-expired="expireSession" @permission-denied="refreshCurrentUser" />
+
     <section class="cart-panel" aria-labelledby="cart-title">
       <div class="section-heading cart-heading">
         <div>
@@ -1448,6 +1452,11 @@ onMounted(() => {
             <template v-if="orderDetails[order.id]">
               <p><span>条目</span>{{ orderItemsLabel(orderDetails[order.id]) }}</p>
               <p class="order-address-snapshot"><span>地址</span>{{ orderAddressLabel(orderDetails[order.id].shippingAddress) }}</p>
+              <template v-if="orderDetails[order.id].shipment">
+                <p><span>物流公司</span>{{ orderDetails[order.id].shipment.carrier }}</p>
+                <p><span>物流单号</span>{{ orderDetails[order.id].shipment.trackingNo }}</p>
+                <p><span>发货时间</span>{{ formatOrderDate(orderDetails[order.id].shipment.shippedAt) }}</p>
+              </template>
             </template>
           </div>
           <div v-if="order.status === 'PENDING_PAYMENT'" class="order-card-actions">
