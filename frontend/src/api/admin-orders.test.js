@@ -1,9 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fetchAdminOrders, fetchAdminOrder, shipAdminOrder } from './admin-orders.js'
+import { fetchAdminOrders, fetchAdminOrder, shipAdminOrder, fetchShipmentEmail, sendShipmentEmail } from './admin-orders.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json' },
+})
+
+test('shipment email uses separate status and send requests without client recipient', async (t) => {
+  const methods = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/admin/orders/101/shipment-email')
+    assert.equal(options.credentials, 'include')
+    assert.equal(options.body, undefined)
+    methods.push(options.method)
+    return json({ status: 'FAILED', configured: true, attemptCount: 1 })
+  })
+  await fetchShipmentEmail(101)
+  assert.equal((await sendShipmentEmail(101)).status, 'FAILED')
+  assert.deepEqual(methods, ['GET', 'POST'])
 })
 
 test('admin list sends filter, page and session cookie', async (t) => {

@@ -10,6 +10,14 @@ export function fetchAdminOrder(id, signal) {
   return requestJson(`/api/admin/orders/${encodeURIComponent(id)}`, { signal })
 }
 
+export function fetchShipmentEmail(id, signal) {
+  return requestJson(`/api/admin/orders/${encodeURIComponent(id)}/shipment-email`, { signal })
+}
+
+export function sendShipmentEmail(id, signal) {
+  return requestJson(`/api/admin/orders/${encodeURIComponent(id)}/shipment-email`, { method: 'POST', signal })
+}
+
 export function shipAdminOrder(id, { carrier, trackingNo }, signal) {
   return requestJson(`/api/admin/orders/${encodeURIComponent(id)}/shipment`, {
     method: 'POST', body: { carrier: carrier.trim(), trackingNo: trackingNo.trim() }, signal,

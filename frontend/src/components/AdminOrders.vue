@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, reactive, ref } from 'vue'
-import { fetchAdminOrders, fetchAdminOrder, shipAdminOrder } from '../api/admin-orders.js'
+import { fetchAdminOrders, fetchAdminOrder, shipAdminOrder, fetchShipmentEmail, sendShipmentEmail } from '../api/admin-orders.js'
 
 const emit = defineEmits(['session-expired', 'permission-denied'])
 const status = ref('PENDING_SHIPMENT')
@@ -8,6 +8,7 @@ const page = ref(1)
 const total = ref(0)
 const orders = ref([])
 const selected = ref(null)
+const delivery = ref(null)
 const form = reactive({ carrier: '', trackingNo: '' })
 const busy = ref(false)
 const error = ref('')
@@ -26,6 +27,7 @@ function handleError(cause) {
   if (cause.status === 401 || cause.status === 403) {
     orders.value = []
     selected.value = null
+    delivery.value = null
     total.value = 0
     form.carrier = ''
     form.trackingNo = ''
@@ -71,6 +73,7 @@ async function readList(targetPage, signal) {
 function load(targetPage = 1) {
   return perform(async (signal) => {
     selected.value = null
+    delivery.value = null
     notice.value = ''
     await readList(targetPage, signal)
   })
@@ -79,12 +82,17 @@ function load(targetPage = 1) {
 function openOrder(id) {
   return perform(async (signal) => {
     selected.value = null
+    delivery.value = null
     notice.value = ''
     const detail = await fetchAdminOrder(id, signal)
     if (disposed) return
     selected.value = detail
     form.carrier = detail.shipment?.carrier || ''
     form.trackingNo = detail.shipment?.trackingNo || ''
+    if (detail.shipment) {
+      const result = await fetchShipmentEmail(id, signal)
+      if (!disposed) delivery.value = result
+    }
   })
 }
 
@@ -101,8 +109,18 @@ function ship() {
     const result = await shipAdminOrder(selected.value.id, form, signal)
     if (disposed) return
     selected.value = result
-    notice.value = `订单 ${result.orderNo} 已发货。邮件记录已保存为待发送，尚未实际发信。`
+    notice.value = `订单 ${result.orderNo} 已发货。邮件结果请查看下方发送状态。`
     await readList(page.value, signal)
+    const email = await sendShipmentEmail(result.id, signal)
+    if (!disposed) delivery.value = email
+  })
+}
+
+function sendEmail() {
+  if (!selected.value?.shipment) return
+  return perform(async (signal) => {
+    const result = await sendShipmentEmail(selected.value.id, signal)
+    if (!disposed) delivery.value = result
   })
 }
 
@@ -123,7 +141,7 @@ onBeforeUnmount(() => { disposed = true; controller?.abort() })
       <div><p class="eyebrow">ADMIN · FULFILLMENT</p><h2 id="admin-orders-title">订单发货管理</h2></div>
       <p class="section-hint">仅管理员可用 · 不重复扣减库存</p>
     </div>
-    <p class="admin-mail-note">当前邮件功能仅保存待发送记录，尚未接入真实发送。</p>
+    <p class="admin-mail-note">发货后尝试发送通知；邮件服务器接收不等于顾客已收到，请核对发送状态。</p>
     <div v-if="!forbidden" class="admin-toolbar">
       <label>订单状态
         <select v-model="status" :disabled="busy" @change="load(1)">
@@ -170,6 +188,15 @@ onBeforeUnmount(() => { disposed = true; controller?.abort() })
           <p>物流公司：{{ selected.shipment.carrier }}</p>
           <p>物流单号：{{ selected.shipment.trackingNo }}</p>
           <p>发货时间：{{ date(selected.shipment.shippedAt) }}</p>
+          <div v-if="delivery" aria-label="发货邮件状态">
+            <p>邮件状态：{{ { PENDING: '待发送', SENT: '邮件服务器已接收', FAILED: '发送失败（结果可能未确认）' }[delivery.status] || delivery.status }}</p>
+            <p>发送尝试：{{ delivery.attemptCount }} 次<span v-if="delivery.sentAt"> · {{ date(delivery.sentAt) }}</span></p>
+            <p v-if="!delivery.configured && delivery.status !== 'SENT'">尚未配置有效的 SMTP 服务和发件地址，未尝试发送。</p>
+            <p v-if="delivery.status === 'FAILED'">请检查本地邮件配置后重试；若上次为网络超时，请先核对收件箱，避免重复通知。</p>
+            <button v-if="delivery.status !== 'SENT'" class="secondary-button" :disabled="busy || !delivery.configured" @click="sendEmail">
+              {{ delivery.status === 'FAILED' ? '重试发货邮件' : '发送发货邮件' }}
+            </button>
+          </div>
         </div>
         <p v-else>当前订单状态不能发货。</p>
       </section>

@@ -23,11 +23,26 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /** 只接受显式提供的专用测试库；通过真实 Spring 事务代理和 MySQL 执行业务。 */
-@SpringBootTest
+@SpringBootTest(properties = "joylink.mail.from=sender@example.com")
 @org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @EnabledIfEnvironmentVariable(named = "JOYLINK_TEST_DB_URL", matches = ".+/joylink_review_test")
 class BusinessDatabaseIntegrationTests {
+    @org.springframework.boot.test.context.TestConfiguration
+    static class MailTestConfiguration {
+        @org.springframework.context.annotation.Bean
+        org.springframework.mail.javamail.JavaMailSenderImpl testMailSender() {
+            var sender = new org.springframework.mail.javamail.JavaMailSenderImpl();
+            sender.setHost("127.0.0.1");
+            sender.setDefaultEncoding("UTF-8");
+            sender.getJavaMailProperties().put("mail.smtp.connectiontimeout", "2000");
+            sender.getJavaMailProperties().put("mail.smtp.timeout", "2000");
+            sender.getJavaMailProperties().put("mail.smtp.writetimeout", "2000");
+            return sender;
+        }
+    }
+    @Autowired org.springframework.mail.javamail.JavaMailSenderImpl testMailSender;
+    @Autowired com.joylink.mail.service.ShipmentEmailService shipmentEmails;
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> System.getenv("JOYLINK_TEST_DB_URL"));
@@ -77,6 +92,53 @@ class BusinessDatabaseIntegrationTests {
     void prepareShipment() {
         jdbc.update("INSERT INTO user_account(id,email,password_hash,nickname,role) VALUES(8,'admin@example.com','test-only','Admin','ADMIN')");
         assertThat(payment.pay(7,101,"shipment-payment").success()).isTrue();
+    }
+
+    @Test
+    void realSmtpFailureAndRetryPreserveShipmentAndPersistAttempts() throws Exception {
+        prepareShipment();
+        shipments.ship(8,101,"测试物流","SMTP-101");
+        try (var rejected = new com.joylink.mail.LocalSmtpServer(true)) {
+            testMailSender.setPort(rejected.port());
+            assertThat(shipmentEmails.send(101).status()).isEqualTo("FAILED");
+        }
+        assertThat(number("SELECT COUNT(*) FROM rental_order WHERE status='SHIPPED'")).isEqualTo(1);
+        assertThat(number("SELECT attempt_count FROM email_record")).isEqualTo(1);
+        assertThat(number("SELECT available_quantity FROM game_inventory WHERE game_id=1")).isZero();
+        try (var accepted = new com.joylink.mail.LocalSmtpServer(false)) {
+            testMailSender.setPort(accepted.port());
+            assertThat(shipmentEmails.send(101).status()).isEqualTo("SENT");
+            assertThat(accepted.message()).isNotBlank();
+            assertThat(shipmentEmails.send(101).attemptCount()).isEqualTo(2);
+        }
+        assertThat(number("SELECT COUNT(*) FROM email_record WHERE status='SENT' AND last_error IS NULL AND sent_at IS NOT NULL")).isEqualTo(1);
+        assertThat(number("SELECT COUNT(*) FROM order_status_history WHERE to_status='SHIPPED'")).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentEmailRequestsHaveOneSuccessfulAttempt() throws Exception {
+        prepareShipment();
+        shipments.ship(8,101,"测试物流","SMTP-101");
+        try (var accepted = new com.joylink.mail.LocalSmtpServer(false)) {
+            testMailSender.setPort(accepted.port());
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            var ready = new CountDownLatch(2);
+            var start = new CountDownLatch(1);
+            Callable<String> task = () -> {
+                ready.countDown();
+                if (!start.await(10,TimeUnit.SECONDS)) throw new IllegalStateException("start timeout");
+                return shipmentEmails.send(101).status();
+            };
+            try {
+                var first = pool.submit(task);
+                var second = pool.submit(task);
+                assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();
+                start.countDown();
+                assertThat(first.get(20,TimeUnit.SECONDS)).isEqualTo("SENT");
+                assertThat(second.get(20,TimeUnit.SECONDS)).isEqualTo("SENT");
+                assertThat(number("SELECT attempt_count FROM email_record")).isEqualTo(1);
+            } finally { pool.shutdownNow(); pool.awaitTermination(10,TimeUnit.SECONDS); }
+        }
     }
 
     @Test
